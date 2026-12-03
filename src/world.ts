@@ -1,0 +1,209 @@
+import * as THREE from 'three';
+import { createNoise2D } from 'simplex-noise';
+
+export const SIZE = 16;
+export const MIN_Y = -12;
+export const MAX_Y = 80;
+export const blocks = [
+  { name: 'Воздух', color: '#ffffff' },
+  { name: 'Дёрн', color: '#82ae59', side: '#76774b' },
+  { name: 'Земля', color: '#98704d' },
+  { name: 'Камень', color: '#798597' },
+  { name: 'Песок', color: '#e4bd7b' },
+  { name: 'Древесина', color: '#945d40', top: '#c39261' },
+  { name: 'Листва', color: '#3e8058' },
+  { name: 'Вода', color: '#448db4' },
+  { name: 'Снег', color: '#e1eff0' },
+  { name: 'Сланец', color: '#4e4c67' },
+] as const;
+export type Edit = [number, number, number, number];
+type Column = { height: number; biome: string; top: number; tree: number };
+
+function random(seed: number) {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+const terrain = createNoise2D(random(1207));
+const weather = createNoise2D(random(1779));
+const details = createNoise2D(random(2041));
+const SEA = 8;
+const key = (x: number, z: number) => `${x},${z}`;
+export const solid = (id: number) => id !== 0 && id !== 7;
+const directions = [
+  { d: [1, 0, 0], shade: .82, corners: [[1,0,1],[1,0,0],[1,1,1],[1,1,0]] },
+  { d: [-1, 0, 0], shade: .69, corners: [[0,0,0],[0,0,1],[0,1,0],[0,1,1]] },
+  { d: [0, 1, 0], shade: 1, corners: [[0,1,1],[1,1,1],[0,1,0],[1,1,0]] },
+  { d: [0, -1, 0], shade: .55, corners: [[0,0,0],[1,0,0],[0,0,1],[1,0,1]] },
+  { d: [0, 0, 1], shade: .9, corners: [[0,0,1],[1,0,1],[0,1,1],[1,1,1]] },
+  { d: [0, 0, -1], shade: .74, corners: [[1,0,0],[0,0,0],[1,1,0],[0,1,0]] },
+];
+
+export class World {
+  private columns = new Map<string, Column>();
+  private edits = new Map<string, Map<number, number>>();
+  private meshes = new Map<string, THREE.Mesh>();
+  private material = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private center = '';
+  private pending: [number, number][] = [];
+
+  constructor(private scene: THREE.Scene, edits: Edit[]) {
+    for (const [x, y, z, id] of edits) this.write(x, y, z, id);
+  }
+
+  column(x: number, z: number): Column {
+    const k = key(x, z);
+    const cached = this.columns.get(k);
+    if (cached) return cached;
+    const elevation = terrain(x / 77, z / 77);
+    const climate = weather(x / 100, z / 100);
+    const variation = details(x / 21, z / 21);
+    const height = Math.floor(12 + elevation * 11 + variation * 2 + Math.max(0, elevation - .35) * 24);
+    const forest = climate > .17;
+    const cold = climate < -.38;
+    const mountain = height > 22;
+    const biome = height < SEA - 1 ? 'Океан' : mountain ? 'Горы' :
+      cold ? 'Снежные земли' : climate > .53 ? 'Пустыня' : forest ? 'Лес' : 'Равнины';
+    const top = biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
+      cold || height > 30 ? 8 : mountain ? 3 : 1;
+    const tree = (top === 1 || top === 8) && height > SEA + 1 &&
+      details(x * .74, z * .74) > (forest ? .79 : .90) ? 4 : 0;
+    const result = { height, top, tree, biome };
+    this.columns.set(k, result);
+    return result;
+  }
+
+  get(x: number, y: number, z: number): number {
+    if (y < MIN_Y) return 9;
+    if (y > MAX_Y) return 0;
+    const changed = this.edits.get(key(x, z))?.get(y);
+    if (changed !== undefined) return changed;
+    const c = this.column(x, z);
+    if (y === MIN_Y) return 9;
+    if (y === c.height) return c.top;
+    if (y < c.height) return y >= c.height - 3 ? (c.top === 4 ? 4 : 2) : 3;
+    if (y <= SEA) return 7;
+    if (c.tree && y <= c.height + c.tree) return 5;
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const distance = Math.abs(dx) + Math.abs(dz);
+        if (distance > 2) continue;
+        const neighbor = this.column(x + dx, z + dz);
+        const relative = y - neighbor.height - neighbor.tree;
+        if (neighbor.tree && relative >= -1 && relative <= 1 && (relative < 1 || distance <= 1)) return 6;
+      }
+    }
+    return 0;
+  }
+
+  private write(x: number, y: number, z: number, id: number) {
+    const k = key(x, z);
+    let column = this.edits.get(k);
+    if (!column) this.edits.set(k, column = new Map());
+    column.set(y, id);
+  }
+
+  set(x: number, y: number, z: number, id: number) {
+    this.write(x, y, z, id);
+    const touched = [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]];
+    const chunks = new Set(touched.map(([bx, bz]) => key(Math.floor(bx / SIZE), Math.floor(bz / SIZE))));
+    for (const k of chunks) {
+      if (this.meshes.has(k)) {
+        const [cx, cz] = k.split(',').map(Number);
+        this.build(cx, cz);
+      }
+    }
+  }
+
+  serialize(): Edit[] {
+    const result: Edit[] = [];
+    for (const [k, column] of this.edits) {
+      const [x, z] = k.split(',').map(Number);
+      for (const [y, id] of column) result.push([x, y, z, id]);
+    }
+    return result;
+  }
+
+  stream(x: number, z: number) {
+    const cx = Math.floor(x / SIZE);
+    const cz = Math.floor(z / SIZE);
+    if (this.center !== key(cx, cz)) {
+      this.center = key(cx, cz);
+      const wanted = new Set<string>();
+      this.pending = [];
+      for (let dz = -2; dz <= 2; dz++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const k = key(cx + dx, cz + dz);
+          wanted.add(k);
+          if (!this.meshes.has(k)) this.pending.push([cx + dx, cz + dz]);
+        }
+      }
+      this.pending.sort(([ax, az], [bx, bz]) =>
+        (ax - cx) ** 2 + (az - cz) ** 2 - (bx - cx) ** 2 - (bz - cz) ** 2);
+      for (const k of this.meshes.keys()) if (!wanted.has(k)) this.remove(k);
+      for (const k of this.columns.keys()) {
+        const [bx, bz] = k.split(',').map(Number);
+        if (Math.abs(bx - x) > 65 || Math.abs(bz - z) > 65) this.columns.delete(k);
+      }
+    }
+    const next = this.pending.shift();
+    if (next) this.build(...next);
+  }
+
+  private remove(k: string) {
+    const mesh = this.meshes.get(k);
+    if (!mesh) return;
+    mesh.removeFromParent();
+    mesh.geometry.dispose();
+    this.meshes.delete(k);
+  }
+
+  private build(cx: number, cz: number) {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const tint = new THREE.Color();
+    const startX = cx * SIZE;
+    const startZ = cz * SIZE;
+    for (let lz = 0; lz < SIZE; lz++) {
+      for (let lx = 0; lx < SIZE; lx++) {
+        const x = startX + lx;
+        const z = startZ + lz;
+        const c = this.column(x, z);
+        const edited = this.edits.get(key(x, z));
+        let ceiling = Math.max(SEA, c.height + 8);
+        for (const y of edited?.keys() ?? []) ceiling = Math.max(ceiling, y);
+        for (let y = MIN_Y; y <= ceiling; y++) {
+          const id = this.get(x, y, z);
+          if (!id) continue;
+          const block = blocks[id] as { color: string; side?: string; top?: string };
+          for (const { d: [dx, dy, dz], corners, shade } of directions) {
+            const adjacent = this.get(x + dx, y + dy, z + dz);
+            if (solid(adjacent) || (id === 7 && adjacent === 7)) continue;
+            const variation = ((Math.imul(x, 5479) ^ Math.imul(y, 313) ^ Math.imul(z, 7919)) & 15) / 15;
+            tint.set(dy === 1 ? block.top ?? block.color : block.side ?? block.color)
+              .multiplyScalar(shade * (.86 + variation * .22));
+            const offset = positions.length / 3;
+            for (const [vx, vy, vz] of corners) {
+              positions.push(lx + vx, y + vy, lz + vz);
+              colors.push(tint.r, tint.g, tint.b);
+            }
+            indices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
+          }
+        }
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setIndex(indices);
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.position.set(startX, 0, startZ);
+    const k = key(cx, cz);
+    this.remove(k);
+    this.meshes.set(k, mesh);
+    this.scene.add(mesh);
+  }
+}

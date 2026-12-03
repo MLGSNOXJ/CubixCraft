@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CubeRealms</title></head>
+<body>
+  <div id="view"></div>
+  <div id="hud" hidden>
+    <div id="status"></div><div id="aim" aria-hidden="true"></div>
+    <div id="inventory"><div id="selected"></div><div id="bar"></div></div>
+  </div>
+  <main id="menu">
+    <div class="panel">
+      <h1>CubeRealms</h1>
+      <p>Исследуй мир, добывай блоки и строй.</p>
+      <button id="play">Войти в мир</button>
+      <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Добыть</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>Esc</kbd> Пауза</span></div>
+      <p id="notice" role="status"></p>
+    </div>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
