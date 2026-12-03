@@ -12,7 +12,7 @@ const branches = createNoise3D(random(7307));
 const rooms = createNoise3D(random(9059));
 
 export function caveColumn(x: number, z: number, bottom: number, surface: number,
-  heightAt: (x: number, z: number) => number) {
+  heightAt: (x: number, z: number) => number, offsetX = 0, offsetZ = 0) {
   const carved = new Uint8Array(surface - bottom + 1);
   // One ramp per region provides a walkable route into a larger chamber.
   const entranceX = Math.round((x - 8) / 64) * 64 + 8;
@@ -35,9 +35,9 @@ export function caveColumn(x: number, z: number, bottom: number, surface: number
     );
     const underground = y <= surface - 4;
     const natural = underground && (
-      (Math.abs(tunnels(x / 18, y / 12, z / 18)) < .20 &&
-        Math.abs(branches(x / 19, y / 14, z / 19)) < .23) ||
-      (y < 0 && rooms(x / 21, y / 12, z / 21) > .63)
+      (Math.abs(tunnels((x + offsetX) / 18, y / 12, (z + offsetZ) / 18)) < .20 &&
+        Math.abs(branches((x + offsetX) / 19, y / 14, (z + offsetZ) / 19)) < .23) ||
+      (y < 0 && rooms((x + offsetX) / 21, y / 12, (z + offsetZ) / 21) > .63)
     );
     if (opening || natural) carved[y - bottom] = 1;
   }

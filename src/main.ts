@@ -17,9 +17,12 @@ import { citadelEntrance, fillSeal, sealHome } from './citadel';
 import { Shadows, type SavedShadow } from './shadows';
 import { Guardians, type SavedGuardian } from './guardians';
 import { GroundItems, type SavedDrop } from './drops';
-import './style.css';
+import { audio } from './audio';
+import { preferences } from './preferences';
+import { navigateWorld, selectedWorld, worldKey } from './world-library';
 
-const SAVE_KEY = 'cuberealms-world-v1';
+const entry = selectedWorld()!;
+const SAVE_KEY = worldKey(entry.id);
 const WIDTH = .29;
 const HEIGHT = 1.75;
 const EYE = 1.59;
@@ -130,7 +133,7 @@ function loadRealm(realm: Realm, data?: RealmSave) {
   const scene = new THREE.Scene();
   scene.background = realm === 'depths' ? ashSky : realm === 'island' ? islandSky : sky;
   scene.fog = fog;
-  const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm);
+  const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm, entry.seed);
   const drops = new GroundItems(scene, world, data?.drops);
   return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops,
     guardians: new Guardians(scene, world, drops, data?.guardians),
@@ -156,11 +159,13 @@ if (Array.isArray(saved?.links)) {
 }
 const spawn = new THREE.Vector3(.5, surfaceWorld.column(0, 0).height + 1.01, .5);
 let spawnDistance = Infinity;
-for (let dz = -6; dz <= 6; dz++) {
-  for (let dx = -6; dx <= 6; dx++) {
+const spawnRadius = entry.seed ? 52 : 6;
+for (let dz = -spawnRadius; dz <= spawnRadius; dz++) {
+  for (let dx = -spawnRadius; dx <= spawnRadius; dx++) {
     const { height } = surfaceWorld.column(dx, dz);
     const distance = dx * dx + dz * dz;
     if (height <= 8 || distance >= spawnDistance) continue;
+    if (!solid(surfaceWorld.get(dx, height, dz))) continue;
     if (surfaceWorld.get(dx, height + 1, dz) || surfaceWorld.get(dx, height + 2, dz)) continue;
     spawn.set(dx + .5, height + 1.01, dz + .5);
     spawnDistance = distance;
@@ -176,6 +181,7 @@ let health = saved?.health ?? MAX_HEALTH;
 let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
   ? saved.deathCause : 'fall';
 let lavaCooldown = 0;
+let stepDistance = 0;
 let selected = saved?.selected ?? 0;
 const inventory = saved?.inventory ?? emptySlots(36);
 const personal = saved?.personal ?? emptySlots(4);
@@ -228,6 +234,10 @@ renderBar();
 
 function save() {
   if (!dirty) return;
+  if (!selectedWorld()) {
+    dirty = false;
+    return;
+  }
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
     edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
     shadows: state.shadows.serialize(), battle: state.battle.serialize(),
@@ -311,6 +321,7 @@ function move(axis: 'x' | 'y' | 'z', distance: number) {
 function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
   health = Math.max(0, health - amount);
   deathCause = cause;
+  audio.play('hurt');
   renderHealth();
   dirty = true;
   save();
@@ -321,8 +332,18 @@ function simulate(dt: number) {
   const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const pace = 5.2 * dt / (Math.hypot(forward, sideways) || 1);
   if (forward || sideways) {
+    const x = player.x;
+    const z = player.z;
     move('x', (sideways * Math.cos(yaw) - forward * Math.sin(yaw)) * pace);
     move('z', (-sideways * Math.sin(yaw) - forward * Math.cos(yaw)) * pace);
+    if (grounded) {
+      stepDistance += Math.hypot(player.x - x, player.z - z);
+      if (stepDistance >= 1.65) {
+        stepDistance = 0;
+        const underfoot = world.get(Math.floor(player.x), Math.floor(player.y - .06), Math.floor(player.z));
+        audio.play('step', underfoot);
+      }
+    }
     dirty = true;
   }
   const x = Math.floor(player.x);
@@ -349,6 +370,7 @@ function simulate(dt: number) {
   if (swimming) {
     fallPeak = player.y;
   } else if (grounded) {
+    if (speedY < -6) audio.play('step', world.get(x, Math.floor(player.y - .06), z));
     const damage = Math.max(0, Math.ceil(fallPeak - player.y - 3.05));
     if (damage) hurt(damage, 'fall');
     fallPeak = player.y;
@@ -464,8 +486,7 @@ function start() {
     const background = deep ? ashSky : realm === 'island' ? islandSky : sky;
     scene.background = background;
     fog.color.copy(background);
-    fog.near = deep ? 11 : 25;
-    fog.far = deep ? 35 : realm === 'island' ? 58 : 43;
+    updateFogDistance();
   }
   changeRealm(realm);
 
@@ -498,12 +519,14 @@ function start() {
 
   function finishTravel(message: string) {
     speedY = 0;
+    stepDistance = 0;
     fallPeak = player.y;
     grounded = false;
     lavaCooldown = 0;
     keys.clear();
     endMining();
     showHint(message);
+    audio.play('portal');
     dirty = true;
     save();
   }
@@ -556,6 +579,7 @@ function start() {
     const submerged = world.underwater(camera.position);
     if (submerged === underwater) return;
     underwater = submerged;
+    if (running) audio.play('splash');
     const background = submerged ? deepWater : realm === 'island' ? islandSky : realm === 'depths' ? ashSky : sky;
     scene.background = background;
     fog.color.copy(background);
@@ -563,8 +587,16 @@ function start() {
     fog.far = submerged ? 15 : realm === 'island' ? 58 : realm === 'depths' ? 35 : 43;
     view.classList.toggle('underwater', submerged);
   }
+  function updateFogDistance() {
+    const far = preferences.chunks * 16 + 11;
+    fog.far = underwater ? 15 : realm === 'depths' ? Math.min(far, 35) : realm === 'island' ? 58 : far;
+    fog.near = underwater ? .8 : realm === 'depths' ? 11 : Math.round(fog.far * .58);
+  }
+
   function resize() {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65) * preferences.resolution / 100);
+    camera.fov = preferences.fov;
+    updateFogDistance();
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -572,6 +604,11 @@ function start() {
   }
   resize();
   window.addEventListener('resize', resize);
+  window.addEventListener('cuberealms-settings', resize);
+  document.querySelector('#pause-title')!.addEventListener('click', () => {
+    save();
+    if (!dirty) navigateWorld();
+  });
 
   let running = false;
   let miningHeld = false;
@@ -603,8 +640,13 @@ function start() {
       return;
     }
     const key = `${hit.join(',')}/${block}/${selected}/${tool}`;
-    if (mining?.key !== key) mining = { key, seconds: 0 };
+    if (mining?.key !== key) {
+      mining = { key, seconds: 0 };
+      audio.play('chip', block);
+    }
+    const before = mining.seconds;
     mining.seconds += delta;
+    if (Math.floor(before / .28) !== Math.floor(mining.seconds / .28)) audio.play('chip', block);
     cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
@@ -613,6 +655,7 @@ function start() {
     const portalEdits = block === OBSIDIAN ? portalsBrokenBy(world, hit) : [];
     world.setMany([[...hit, 0], ...portalEdits]);
     fragments.burst(hit, block);
+    audio.play('break', block);
     const contents = block === FURNACE ? furnaces.remove(hit) : [];
     const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : [...contents];
     const above: Cell = [hit[0], hit[1] + 1, hit[2]];
@@ -719,6 +762,8 @@ function start() {
       dirty = true;
       save();
     }
+    dirty = true;
+    save();
     void captureMouse();
   });
   if (!health) showDeath();
@@ -741,8 +786,9 @@ function start() {
   });
   document.addEventListener('mousemove', event => {
     if (!running) return;
-    yaw -= event.movementX * .0023;
-    pitch = THREE.MathUtils.clamp(pitch - event.movementY * .0023, -1.54, 1.54);
+    const speed = .0023 * preferences.sensitivity / 100;
+    yaw -= event.movementX * speed;
+    pitch = THREE.MathUtils.clamp(pitch - event.movementY * speed, -1.54, 1.54);
     camera.rotation.set(pitch, yaw, 0);
     dirty = true;
   });
@@ -817,6 +863,7 @@ function start() {
     if (--stack.count === 0) inventory[ammo] = null;
     camera.getWorldDirection(combatRay.direction);
     arrows.shoot(camera.position, combatRay.direction, charge);
+    audio.play('bow');
     firstPerson.hit();
     renderBar();
     dirty = true;
@@ -861,6 +908,7 @@ function start() {
       inventory[selected] = { id: BUCKET, count: 1 };
     }
     firstPerson.hit();
+    audio.play('splash');
     renderBar();
     dirty = true;
     save();
@@ -879,6 +927,7 @@ function start() {
         camera.getWorldDirection(combatRay.direction);
         if (battle.hit(combatRay, 3.55, held === IRON_SWORD ? 10 : held === STONE_SWORD ? 8 : 3, false)) {
           endMining();
+          audio.play('swing');
           attackCooldown = .37;
           firstPerson.hit();
           dirty = true;
@@ -890,6 +939,7 @@ function start() {
       if (enemy) {
         endMining();
         if (attackCooldown > 0) return;
+        audio.play('swing');
         enemy.hit(held === IRON_SWORD ? 8 : held === STONE_SWORD ? 6 : 2);
         attackCooldown = .37;
         firstPerson.hit();
@@ -948,6 +998,7 @@ function start() {
       if (igniteGate(world, aimed.hit)) {
         firstPerson.hit();
         showHint('Портал открыт. Встань внутрь, чтобы перейти.');
+        audio.play('portal');
         dirty = true;
         save();
       } else {
@@ -970,6 +1021,7 @@ function start() {
       return;
     }
     world.set(...aimed.clear, stack.id);
+    audio.play('place', stack.id);
     firstPerson.hit();
     if (--stack.count === 0) inventory[selected] = null;
     renderBar();
@@ -1014,7 +1066,7 @@ function start() {
       dirty = true;
       save();
     }
-    world.stream(player);
+    world.stream(player, preferences.chunks);
     camera.position.copy(player);
     camera.position.y += EYE;
     updateWaterView();
@@ -1038,6 +1090,7 @@ function start() {
     const { changed, pickedUp } = drops.tick(player, inventory, delta, running, time / 1000);
     if (changed) dirty = true;
     if (pickedUp) {
+      audio.play('pickup');
       renderBar();
       save();
     }

@@ -1,3 +1,4 @@
+import { audio } from './audio';
 import { acceptsFurnaceItem, SMELT_TIME, type Furnace } from './furnace';
 import { itemIcon } from './textures';
 import { items, matchRecipe, store, type Slots, type Stack } from './items';
@@ -218,6 +219,7 @@ export class InventoryPanel {
         if (stack && --stack.count === 0) this.grid[index] = null;
       });
     }
+    audio.play('craft');
     this.feedback.textContent = `${this.furnace ? 'Получено' : 'Создано'}: ${items[id].name} × ${count}`;
     this.onChange();
     this.render();

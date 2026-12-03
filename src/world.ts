@@ -70,7 +70,13 @@ export class World {
   private fluidMeshes = new Set<string>();
   private pending: [number, number][] = [];
 
-  constructor(private scene: THREE.Scene, edits: Edit[], readonly realm: Realm = 'overworld') {
+  private offsetX: number;
+  private offsetZ: number;
+  private terrainHeight = (x: number, z: number) => terrainHeight(x + this.offsetX, z + this.offsetZ);
+
+  constructor(private scene: THREE.Scene, edits: Edit[], readonly realm: Realm = 'overworld', private seed = 0) {
+    this.offsetX = seed ? seed % 4093 - 2046 : 0;
+    this.offsetZ = seed ? (seed >>> 12) % 4099 - 2049 : 0;
     this.flow = new FluidFlow((x, y, z) => this.getBase(x, y, z), MIN_Y, MAX_Y, realm === 'depths' ? .13 : .25);
     for (const [x, y, z, id] of edits) this.write(x, y, z, id);
   }
@@ -85,24 +91,24 @@ export class World {
       return result;
     }
     if (this.realm === 'depths') {
-      const result = depthsColumn(x, z);
+      const result = depthsColumn(x + this.offsetX, z + this.offsetZ);
       this.columns.set(k, result);
       return result;
     }
-    const climate = weather(x / 100, z / 100);
-    const lake = surfaceLake(x, z, terrainHeight);
-    const terrain = terrainHeight(x, z);
+    const climate = weather((x + this.offsetX) / 100, (z + this.offsetZ) / 100);
+    const lake = surfaceLake(x, z, this.terrainHeight);
+    const terrain = this.terrainHeight(x, z);
     const height = lake ? (lake.interior ? lake.floor : Math.max(terrain, lake.floor)) : terrain;
     const forest = climate > .17;
     const cold = climate < -.38;
     const mountain = height > 22;
     const biome = height < SEA - 1 ? 'Океан' : mountain ? 'Горы' :
       cold ? 'Снежные земли' : climate > .53 ? 'Пустыня' : forest ? 'Лес' : 'Равнины';
-    const shoreGravel = height >= SEA - 1 && height <= SEA + 3 && details((x + 29) / 8, (z - 45) / 8) > .15;
+    const shoreGravel = height >= SEA - 1 && height <= SEA + 3 && details((x + this.offsetX + 29) / 8, (z + this.offsetZ - 45) / 8) > .15;
     const top = lake ? 3 : shoreGravel ? GRAVEL : biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
       cold || height > 30 ? 8 : mountain ? 3 : 1;
     const tree = (top === 1 || top === 8) && height > SEA + 1 &&
-      details(x * .74, z * .74) > (forest ? .79 : .90) ? 4 : 0;
+      details((x + this.offsetX) * .74, (z + this.offsetZ) * .74) > (forest ? .79 : .90) ? 4 : 0;
     const result = { height, top, tree, biome, surfaceLake: lake, caveLake: caveLake(x, z) };
     this.columns.set(k, result);
     return result;
@@ -141,7 +147,7 @@ export class World {
       return lake.interior && y <= lake.level ? LAVA : 0;
     }
     if (y <= c.height) {
-      c.caves ??= caveColumn(x, z, MIN_Y, c.height, (bx, bz) => this.column(bx, bz).height);
+      c.caves ??= caveColumn(x, z, MIN_Y, c.height, this.heightAt, this.offsetX, this.offsetZ);
       if (c.caves[y - MIN_Y]) return 0;
     }
     if (y === c.height) return c.top;
@@ -151,7 +157,7 @@ export class World {
         const veinX = x >> 2;
         const veinY = y >> 2;
         const veinZ = z >> 2;
-        let hash = Math.imul(veinX, 374761393) ^ Math.imul(veinY, 668265263) ^ Math.imul(veinZ, 2147483647);
+        let hash = Math.imul(veinX, 374761393) ^ Math.imul(veinY, 668265263) ^ Math.imul(veinZ, 2147483647) ^ this.seed;
         hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
         hash = (hash ^ (hash >>> 16)) >>> 0;
         const distance = Math.abs((x & 3) - (hash & 3)) +
@@ -251,7 +257,7 @@ export class World {
     return result;
   }
 
-  stream(player: THREE.Vector3) {
+  stream(player: THREE.Vector3, radius = 2) {
     if (this.realm === 'island' && !this.center) {
       // Draw the small arena as a whole before the first frame after the portal.
       for (let cz = -2; cz <= 1; cz++) for (let cx = -2; cx <= 1; cx++) {
@@ -262,12 +268,13 @@ export class World {
     const { x, z } = player;
     const cx = Math.floor(x / SIZE);
     const cz = Math.floor(z / SIZE);
-    if (this.center !== key(cx, cz)) {
-      this.center = key(cx, cz);
+    const streamKey = `${cx},${cz},${radius}`;
+    if (this.center !== streamKey) {
+      this.center = streamKey;
       const wanted = new Set<string>();
       this.pending = [];
-      for (let dz = -2; dz <= 2; dz++) {
-        for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
           const k = key(cx + dx, cz + dz);
           wanted.add(k);
           if (!this.meshes.has(k)) this.pending.push([cx + dx, cz + dz]);
@@ -282,7 +289,7 @@ export class World {
       }
       for (const k of this.columns.keys()) {
         const [bx, bz] = k.split(',').map(Number);
-        if (Math.abs(bx - x) > 65 || Math.abs(bz - z) > 65) this.columns.delete(k);
+        if (Math.abs(bx - x) > (radius + 2) * SIZE || Math.abs(bz - z) > (radius + 2) * SIZE) this.columns.delete(k);
       }
     }
     const dirty = this.fluidMeshes.values().next().value;

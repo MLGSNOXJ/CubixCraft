@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CubeRealms</title></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CubixCraft</title></head>
 <body>
   <div id="view"></div>
   <div id="hud" hidden>
@@ -9,11 +9,53 @@
     <progress id="bow-meter" max="1" value="0" aria-label="Натяжение лука" hidden></progress><div id="enemy-label"></div><div id="seeker" hidden><span id="seeker-arrow" aria-hidden="true">▲</span><span id="seeker-distance"></span></div><progress id="portal-meter" max="1.25" value="0" aria-label="Переход через портал" hidden></progress><div id="aim" aria-hidden="true"></div>
     <div id="inventory"><div id="gameplay-hint" role="status"></div><div id="selected"></div><div id="health" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="20"><div id="health-fill"></div><span id="health-label"></span></div><div id="bar"></div></div>
   </div>
-  <main id="menu">
+  <main id="title-screen" hidden>
+    <div class="title-content">
+      <section id="title-home">
+        <h1 class="wordmark">Cubix<span>Craft</span></h1>
+        <div class="title-actions">
+          <button id="worlds-open">Миры</button>
+          <button id="title-create" class="secondary">Создать мир</button>
+          <button id="title-settings" class="secondary">Настройки</button>
+        </div>
+      </section>
+      <section class="library-panel" id="world-library" hidden>
+        <header><h2>Миры</h2><button class="secondary" id="worlds-back">Назад</button></header>
+        <div id="world-list"></div>
+        <button id="world-create-open">Создать мир</button>
+        <p id="library-notice" role="status"></p>
+      </section>
+      <section class="library-panel" id="world-create" hidden>
+        <header><h2>Новый мир</h2></header>
+        <form id="world-form">
+          <label for="world-name">Название</label>
+          <input id="world-name" maxlength="48" autocomplete="off" placeholder="Новый мир">
+          <label for="world-seed">Зерно генерации (seed)</label>
+          <input id="world-seed" maxlength="96" autocomplete="off" placeholder="Случайное">
+          <div class="form-actions"><button type="submit">Создать и играть</button><button type="button" class="secondary" id="world-create-back">Назад</button></div>
+          <p id="world-create-error" role="status"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+  <dialog id="delete-world" class="library-panel">
+    <h2>Удалить мир?</h2>
+    <p id="delete-message"></p>
+    <div class="form-actions"><button class="danger" id="delete-confirm">Удалить мир</button><button class="secondary" id="delete-cancel" autofocus>Отмена</button></div>
+  </dialog>
+  <dialog id="settings-panel" class="library-panel settings-panel">
+    <header><h2>Настройки</h2><button id="settings-close" class="secondary">Готово</button></header>
+    <div id="settings-list"></div>
+    <div class="form-actions"><button class="secondary" id="settings-reset">Сбросить настройки</button></div>
+    <p id="settings-notice" role="status"></p>
+  </dialog>
+  <main id="menu" hidden>
     <div class="panel">
-      <h1>CubeRealms</h1>
+      <h1>CubixCraft</h1>
       <p id="menu-description">Исследуй мир, добывай блоки и строй.</p>
-      <button id="play">Войти в мир</button>
+      <div class="form-actions"><button id="play">Войти в мир</button>
+      <button id="pause-settings" class="secondary">Настройки</button>
+      <button id="pause-title" class="secondary">В меню</button></div>
       <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Удерживай для добычи</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>E</kbd> Инвентарь</span><span><kbd>Q</kbd> Выбросить предмет</span><span><kbd>Esc</kbd> Пауза</span></div>
       <p id="notice" role="status"></p>
     </div>
@@ -38,6 +80,6 @@
     <div id="held-stack" class="slot" aria-hidden="true" hidden></div>
     <div id="item-tooltip" aria-hidden="true" hidden></div>
   </section>
-  <script type="module" src="/src/main.ts"></script>
+  <script type="module" src="/src/bootstrap.ts"></script>
 </body>
 </html>
