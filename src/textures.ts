@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -47,10 +47,10 @@ const palettes: Record<number, string[]> = {
   9: ['#514b65', '#635f79', '#39374e', '#746982'],
   10: ['#bd8952', '#d2a568', '#9d6c44', '#e3b978'],
   11: wood, 12: stone, 13: dirt, 14: wood, 15: dirt,
-  16: stone, 17: stone, 18: stone, 19: stone,
+  16: stone, 17: stone, 18: stone, 19: stone, 20: stone, 21: wood,
 };
 
-for (let index = 1; index < 20; index++) {
+for (let index = 1; index < 22; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
   if (index === 5 || index === 11) {
@@ -80,9 +80,9 @@ for (let index = 1; index < 20; index++) {
     pixels(tile, [[0, 0, 16, 3, '#69883f'], [1, 3, 3, 2, '#779d44'],
       [7, 3, 3, 3, '#688b3e'], [12, 3, 3, 1, '#84a74e']]);
   }
-  if (index === 16 || index === 17) {
-    const dark = index === 16 ? '#30353f' : '#9d624a';
-    const light = index === 16 ? '#535866' : '#d39a78';
+  if (index === 16 || index === 17 || index === 20) {
+    const dark = index === 16 ? '#30353f' : index === 17 ? '#9d624a' : '#31868f';
+    const light = index === 16 ? '#535866' : index === 17 ? '#d39a78' : '#91dfda';
     for (const [x, y] of [[2, 3], [8, 1], [10, 7], [5, 10], [13, 12], [1, 13]]) {
       pixels(tile, [[x, y, 3, 2, dark], [x + 1, y - 1, 2, 2, light]]);
     }
@@ -92,6 +92,10 @@ for (let index = 1; index < 20; index++) {
       [0, 0, 1, 16, '#a3aeb1'], [15, 0, 1, 16, '#4b535d']]);
     if (index === 19) pixels(tile, [[3, 3, 10, 10, '#454852'], [4, 5, 8, 7, '#242932'],
       [5, 9, 6, 2, '#744d3a'], [6, 9, 2, 1, '#af7956']]);
+  }
+  if (index === 21) {
+    pixels(tile, [[0, 0, 16, 5, '#e58a47'], [1, 0, 13, 3, '#ffe280'],
+      [4, 0, 8, 2, '#fff5a9'], [1, 5, 14, 2, '#6d4937']]);
   }
   tiles[index] = tile.canvas.toDataURL();
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
@@ -104,6 +108,8 @@ blockAtlas.minFilter = THREE.NearestFilter;
 blockAtlas.generateMipmaps = false;
 
 export function faceTile(id: number, vertical: number) {
+  if (id === DIAMOND_ORE) return 20;
+  if (id === TORCH) return 21;
   if (id === COAL_ORE) return 16;
   if (id === IRON_ORE) return 17;
   if (id === FURNACE) return vertical === 0 ? 19 : 18;
@@ -125,7 +131,7 @@ export function tileUV(tile: number, corner: number): [number, number] {
 }
 
 const itemIcons: string[] = [];
-for (const id of [13, 14, 21, 22]) {
+for (const id of [13, 14, 21, 22, 25]) {
   const icon = canvas(TILE, TILE);
   for (let i = 0; i < (id === 13 ? 10 : 9); i++) {
     pixels(icon, [[3 + i, 13 - i, 2, 2, '#70442f'], [3 + i, 13 - i, 1, 1, '#cea06a']]);
@@ -133,7 +139,8 @@ for (const id of [13, 14, 21, 22]) {
   if (id !== 13) {
     const colors = id === 14 ? ['#af764b', '#dca46b', '#bc8753', '#925d3b'] :
       id === 21 ? ['#596774', '#9cabb6', '#798996', '#4b5662'] :
-        ['#a0b1bc', '#e4eff0', '#bacdd1', '#788e9d'];
+        id === 22 ? ['#a0b1bc', '#e4eff0', '#bacdd1', '#788e9d'] :
+          ['#31868f', '#91f0e2', '#68cdcc', '#3e9ba8'];
     pixels(icon, [[6, 2, 5, 2, colors[0]], [9, 3, 4, 2, colors[1]],
       [11, 4, 2, 3, colors[2]], [12, 6, 2, 3, colors[3]]]);
   }
@@ -148,6 +155,15 @@ for (const id of [18, 19, 20]) {
     [3, 8, 2, 3, palette[1]], [11, 7, 2, 2, palette[2]], [5, 7, 3, 2, palette[2]]]);
   itemIcons[id] = icon.canvas.toDataURL();
 }
+
+const diamond = canvas(TILE, TILE);
+pixels(diamond, [[5, 3, 6, 10, '#329ca4'], [3, 5, 10, 5, '#57c6c7'], [5, 4, 6, 5, '#a3f4e3'],
+  [5, 7, 7, 3, '#72e1d7'], [7, 10, 2, 4, '#329ca4']]);
+itemIcons[24] = diamond.canvas.toDataURL();
+const torch = canvas(TILE, TILE);
+pixels(torch, [[7, 5, 3, 10, '#895339'], [7, 8, 1, 6, '#c58a55'], [5, 4, 7, 4, '#e58a47'],
+  [6, 2, 5, 5, '#ffe280'], [8, 1, 2, 4, '#fff5a9']]);
+itemIcons[TORCH] = torch.canvas.toDataURL();
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

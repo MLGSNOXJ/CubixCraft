@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TORCH } from './block-ids';
 import { items } from './items';
 import { blockAtlas, faceTile, itemIcon, tileUV } from './textures';
 
@@ -8,7 +9,7 @@ const toolGeometry = new THREE.PlaneGeometry(1, 1);
 const toolMaterials = new Map<number, THREE.MeshBasicMaterial>();
 
 export function itemModel(id: number): THREE.Mesh {
-  if (!items[id].placeable) {
+  if (!items[id].placeable || id === TORCH) {
     let material = toolMaterials.get(id);
     if (!material) {
       const texture = new THREE.TextureLoader().load(itemIcon(id));

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TORCH } from './block-ids';
 import { items } from './items';
 import { itemModel } from './item-models';
 
@@ -137,7 +138,7 @@ export class FirstPersonHand {
       this.id = id;
       if (id) {
         this.held = itemModel(id);
-        const block = items[id].placeable;
+        const block = items[id].placeable && id !== TORCH;
         this.held.scale.setScalar(block ? .245 : .46);
         this.held.position.y = block ? .03 : .085;
         this.held.rotation.set(block ? .3 : -.08, block ? -.45 : -.2, block ? -.12 : -.48);

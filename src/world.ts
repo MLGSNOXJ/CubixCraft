@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { COAL_ORE, IRON_ORE } from './block-ids';
-import { blockAtlas, faceTile, tileUV } from './textures';
+import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH } from './block-ids';
+import { caveColumn } from './caves';
+import { TorchLight } from './torch-light';
+import { faceTile, tileUV } from './textures';
 
 export const SIZE = 16;
-export const MIN_Y = -12;
+export const MIN_Y = -32;
 export const MAX_Y = 80;
 export const blocks = [
   { name: 'Воздух', color: '#ffffff' },
@@ -22,7 +24,7 @@ export const blocks = [
   { name: 'Булыжник', color: '#687483' },
 ] as const;
 export type Edit = [number, number, number, number];
-type Column = { height: number; biome: string; top: number; tree: number };
+type Column = { height: number; biome: string; top: number; tree: number; caves?: Uint8Array };
 
 function random(seed: number) {
   return () => {
@@ -36,7 +38,7 @@ const weather = createNoise2D(random(1779));
 const details = createNoise2D(random(2041));
 const SEA = 8;
 const key = (x: number, z: number) => `${x},${z}`;
-export const solid = (id: number) => id !== 0 && id !== 7;
+export const solid = (id: number) => id !== 0 && id !== 7 && id !== TORCH;
 const directions = [
   { d: [1, 0, 0], shade: .82, corners: [[1,0,1],[1,0,0],[1,1,1],[1,1,0]] },
   { d: [-1, 0, 0], shade: .69, corners: [[0,0,0],[0,0,1],[0,1,0],[0,1,1]] },
@@ -50,7 +52,7 @@ export class World {
   private columns = new Map<string, Column>();
   private edits = new Map<string, Map<number, number>>();
   private meshes = new Map<string, THREE.Mesh>();
-  private material = new THREE.MeshBasicMaterial({ vertexColors: true, map: blockAtlas });
+  private torchLight = new TorchLight();
   private center = '';
   private pending: [number, number][] = [];
 
@@ -87,6 +89,10 @@ export class World {
     if (changed !== undefined) return changed;
     const c = this.column(x, z);
     if (y === MIN_Y) return 9;
+    if (y <= c.height) {
+      c.caves ??= caveColumn(x, z, MIN_Y, c.height, (bx, bz) => this.column(bx, bz).height);
+      if (c.caves[y - MIN_Y]) return 0;
+    }
     if (y === c.height) return c.top;
     if (y < c.height) {
       if (y >= c.height - 3) return c.top === 4 ? 4 : 2;
@@ -103,6 +109,7 @@ export class World {
           const kind = (hash >>> 7) % 12;
           if (kind < 3) return COAL_ORE;
           if (kind < 5 && y <= 1) return IRON_ORE;
+          if (kind === 5 && y <= -17 && distance < 2) return DIAMOND_ORE;
         }
       }
       return 3;
@@ -126,6 +133,7 @@ export class World {
     let column = this.edits.get(k);
     if (!column) this.edits.set(k, column = new Map());
     column.set(y, id);
+    this.torchLight.updateBlock(x, y, z, id === TORCH);
   }
 
   set(x: number, y: number, z: number, id: number) {
@@ -149,7 +157,9 @@ export class World {
     return result;
   }
 
-  stream(x: number, z: number) {
+  stream(player: THREE.Vector3) {
+    this.torchLight.updatePlayer(player);
+    const { x, z } = player;
     const cx = Math.floor(x / SIZE);
     const cz = Math.floor(z / SIZE);
     if (this.center !== key(cx, cz)) {
@@ -188,6 +198,7 @@ export class World {
     const colors: number[] = [];
     const indices: number[] = [];
     const uvs: number[] = [];
+    const ambient: number[] = [];
     const startX = cx * SIZE;
     const startZ = cz * SIZE;
     for (let lz = 0; lz < SIZE; lz++) {
@@ -203,13 +214,17 @@ export class World {
           if (!id) continue;
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
-            if (solid(adjacent) || (id === 7 && adjacent === 7)) continue;
+            if (id !== TORCH && (solid(adjacent) || (id === 7 && adjacent === 7))) continue;
             const variation = ((Math.imul(x, 5479) ^ Math.imul(y, 313) ^ Math.imul(z, 7919)) & 15) / 15;
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
+            const cover = this.column(x + dx, z + dz).height - y - dy;
+            const sky = id === TORCH ? 1 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
-              positions.push(lx + vx, y + vy, lz + vz);
+              if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
+              else positions.push(lx + vx, y + vy, lz + vz);
+              ambient.push(sky);
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
             });
@@ -222,8 +237,9 @@ export class World {
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setAttribute('caveLight', new THREE.Float32BufferAttribute(ambient, 1));
     geometry.setIndex(indices);
-    const mesh = new THREE.Mesh(geometry, this.material);
+    const mesh = new THREE.Mesh(geometry, this.torchLight.material);
     mesh.position.set(startX, 0, startZ);
     const k = key(cx, cz);
     this.remove(k);

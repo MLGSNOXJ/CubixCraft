@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH } from './block-ids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -17,12 +17,13 @@ const EYE = 1.59;
 const MAX_HEALTH = 20;
 // Base breaking time in seconds, indexed by block ID.
 const breakTimes = [0, .6, .5, 3.6, .45, 1.2, .28, 0, .32, 0, .9, 1, 4.2];
-const pickaxeTier: Record<number, number> = { [WOODEN_PICKAXE]: 1, [STONE_PICKAXE]: 2, [IRON_PICKAXE]: 3 };
+const pickaxeTier: Record<number, number> = { [WOODEN_PICKAXE]: 1, [STONE_PICKAXE]: 2, [IRON_PICKAXE]: 3, [DIAMOND_PICKAXE]: 4 };
 const rock: Record<number, { drop: number; tier: number; time: number }> = {
   3: { drop: COBBLESTONE, tier: 1, time: 3.6 },
   [COBBLESTONE]: { drop: COBBLESTONE, tier: 1, time: 4.2 },
   [COAL_ORE]: { drop: COAL, tier: 1, time: 4.2 },
   [IRON_ORE]: { drop: RAW_IRON, tier: 2, time: 4.8 },
+  [DIAMOND_ORE]: { drop: DIAMOND, tier: 3, time: 5.2 },
   [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
 };
 
@@ -194,7 +195,8 @@ function target(): { hit: Cell; clear: Cell } | undefined {
   let traveled = 0;
   let previous: Cell = [...cell];
   while (traveled <= 6) {
-    if (solid(world.get(...cell))) return { hit: cell, clear: previous };
+    const block = world.get(...cell);
+    if (solid(block) || block === TORCH) return { hit: cell, clear: previous };
     const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
     traveled = next[axis];
     next[axis] += stepSize[axis];
@@ -312,7 +314,7 @@ function start() {
     const tool = inventory[selected]?.id;
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
-    const duration = mineral ? mineral.time * ([1, .236, .17, .12][tier]) : breakTimes[block];
+    const duration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] : block === TORCH ? .16 : breakTimes[block];
     if (!duration) {
       resetMining();
       return;
@@ -327,14 +329,22 @@ function start() {
     world.set(...hit, 0);
     fragments.burst(hit, block);
     const contents = block === FURNACE ? furnaces.remove(hit) : [];
-    const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : contents;
+    const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : [...contents];
+    const above: Cell = [hit[0], hit[1] + 1, hit[2]];
+    if (world.get(...above) === TORCH) {
+      world.set(...above, 0);
+      drops.spawn({ id: TORCH, count: 1 }, new THREE.Vector3(...above).addScalar(.5),
+        new THREE.Vector3(0, .8, 0), .28);
+    }
     for (const stack of stacks) {
       if (!stack) continue;
       drops.spawn(stack, new THREE.Vector3(...hit).addScalar(.5),
         new THREE.Vector3((Math.random() - .5) * 1.2, 1.65, (Math.random() - .5) * 1.2), .28);
     }
-    if (mineral && !drop) showHint(mineral.tier === 2 ? 'Для железной руды нужна каменная кирка или лучше.' :
-      'Этот блок даёт добычу при разрушении киркой.');
+    if (mineral && !drop) {
+      const required = ['', 'деревянная', 'каменная', 'железная'][mineral.tier];
+      showHint(`Для добычи нужна ${required} кирка или лучше.`);
+    }
     renderBar();
     dirty = true;
     save();
@@ -521,6 +531,13 @@ function start() {
     const y = aimed.clear[1];
     if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
         overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
+    const [x, , z] = aimed.clear;
+    const occupied = world.get(...aimed.clear);
+    if (occupied === TORCH) return;
+    if (stack.id === TORCH && (occupied || !solid(world.get(x, y - 1, z)))) {
+      showHint('Факел устанавливается на верхнюю грань твёрдого блока.');
+      return;
+    }
     world.set(...aimed.clear, stack.id);
     firstPerson.hit();
     if (--stack.count === 0) inventory[selected] = null;
@@ -539,7 +556,7 @@ function start() {
       for (let i = 0; i < steps && health; i++) simulate(delta / steps);
       if (!health) showDeath();
     }
-    world.stream(player.x, player.z);
+    world.stream(player);
     camera.position.copy(player);
     camera.position.y += EYE;
     camera.rotation.set(pitch, yaw, 0);
