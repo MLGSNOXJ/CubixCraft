@@ -13,3 +13,4 @@ export const EMBER = 37;
 export const SPORE = 38;
 export const DUNE = 39;
 export const BASALT = 40;
+export const FORTRESS_BRICK = 41;

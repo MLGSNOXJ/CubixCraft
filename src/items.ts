@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -19,6 +19,10 @@ export const WATER_BUCKET = 30;
 export const LAVA_BUCKET = 31;
 export const FLINT = 33;
 export const FIRESTARTER = 34;
+export const HEAT_ROD = 42;
+export const HEAT_POWDER = 43;
+export const STONE_SWORD = 44;
+export const IRON_SWORD = 45;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
@@ -50,6 +54,11 @@ export const items = [
   { name: 'Сумрачный нарост', color: '#477774', limit: 64, placeable: true },
   { name: 'Пепельный песок', color: '#a87f65', limit: 64, placeable: true },
   { name: 'Базальт', color: '#454354', limit: 64, placeable: true },
+  { name: 'Крепостной кирпич', color: '#52383e', limit: 64, placeable: true },
+  { name: 'Жаровой стержень', color: '#f18543', limit: 64, placeable: false },
+  { name: 'Жаровой порошок', color: '#eb994f', limit: 64, placeable: false },
+  { name: 'Каменный меч', color: '#a1aab2', limit: 1, placeable: false },
+  { name: 'Железный меч', color: '#c4d2d4', limit: 1, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -95,6 +104,9 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shapeless: [HEAT_ROD], result: { id: HEAT_POWDER, count: 2 } },
+  { shaped: [[COBBLESTONE], [COBBLESTONE], [STICK]], result: { id: STONE_SWORD, count: 1 } },
+  { shaped: [[IRON_INGOT], [IRON_INGOT], [STICK]], result: { id: IRON_SWORD, count: 1 } },
   { shapeless: [IRON_INGOT, FLINT], result: { id: FIRESTARTER, count: 1 } },
   { shaped: [[IRON_INGOT, 0, IRON_INGOT], [0, IRON_INGOT, 0]], result: { id: BUCKET, count: 1 } },
   { shaped: [[COAL], [STICK]], result: { id: TORCH, count: 4 } },

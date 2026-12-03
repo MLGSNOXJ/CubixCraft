@@ -158,3 +158,17 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
   height: 7px;
   accent-color: #c493ef;
 }
+
+#guardian-label {
+  position: absolute;
+  top: calc(50% + 28px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: #ffe4ba;
+  background: #291a25d9;
+  font-size: .79rem;
+  white-space: nowrap;
+}
+#guardian-label:empty { display: none; }

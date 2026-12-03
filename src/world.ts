@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH } from './block-ids';
 import { FluidFlow, liquid } from './fluids';
+import { fortressBlock } from './fortress';
 import { depthsColumn, type Realm } from './depths';
 import { caveLake, surfaceLake, type Lake } from './lava-lakes';
 import { caveColumn } from './caves';
@@ -60,6 +61,7 @@ export class World {
   private edits = new Map<string, Map<number, number>>();
   private meshes = new Map<string, THREE.Mesh>();
   private torchLight = new TorchLight();
+  private heightAt = (x: number, z: number) => this.column(x, z).height;
   private center = '';
   private flow: FluidFlow;
   private fluidTime = 0;
@@ -111,6 +113,8 @@ export class World {
     const c = this.column(x, z);
     if (y === MIN_Y) return 9;
     if (this.realm === 'depths') {
+      const structure = fortressBlock(x, y, z, this.heightAt);
+      if (structure !== undefined) return structure;
       if (y === MAX_Y) return 9;
       if (y >= c.roof!) return y === c.roof ? c.top : ASH;
       if (y <= c.height) return y >= c.height - 2 ? c.top : ASH;
@@ -303,6 +307,9 @@ export class World {
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
+          if (id === TORCH && !this.hasEdit(x, y, z) && this.realm === 'depths') {
+            this.torchLight.updateBlock(x, y, z, true);
+          }
           const isLiquid = liquid(id);
           const portalAlongX = id === PORTAL && (this.get(x - 1, y, z) === PORTAL ||
             this.get(x + 1, y, z) === PORTAL);

@@ -56,7 +56,10 @@ export class TorchLight {
 
   updateBlock(x: number, y: number, z: number, torch: boolean) {
     const key = `${x},${y},${z}`;
-    if (torch) this.positions.set(key, new THREE.Vector4(x + .5, y + .69, z + .5, 1));
+    if (torch) {
+      if (this.positions.has(key)) return;
+      this.positions.set(key, new THREE.Vector4(x + .5, y + .69, z + .5, 1));
+    }
     else if (!this.positions.delete(key)) return;
     this.lastCell = '';
   }

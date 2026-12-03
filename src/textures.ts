@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -57,9 +57,10 @@ const palettes: Record<number, string[]> = {
   28: ['#3b696c', '#57938c', '#304952', '#80ac9c'],
   29: ['#9f745d', '#c69774', '#745866', '#b98a73'],
   30: ['#424251', '#5b5768', '#30323e', '#6f687a'],
+  31: ['#52383e', '#64444b', '#3a2935', '#77505b'],
 };
 
-for (let index = 1; index < 31; index++) {
+for (let index = 1; index < 32; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
   if (index === 5 || index === 11) {
@@ -115,6 +116,12 @@ for (let index = 1; index < 31; index++) {
   if (index === 30) {
     for (const x of [3, 8, 13]) pixels(tile, [[x, 0, 1, 16, '#363542']]);
   }
+  if (index === 31) {
+    for (const y of [3, 7, 11, 15]) {
+      pixels(tile, [[0, y, 16, 1, '#362935'], [y % 8 + 1, y - 3, 1, 3, '#362935'],
+        [(y + 3) % 8 + 8, y - 3, 1, 3, '#362935']]);
+    }
+  }
   tiles[index] = tile.canvas.toDataURL();
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
 }
@@ -133,6 +140,7 @@ export function faceTile(id: number, vertical: number) {
   if (id === SPORE) return 28;
   if (id === DUNE) return 29;
   if (id === BASALT) return 30;
+  if (id === FORTRESS_BRICK) return 31;
   if (id === DIAMOND_ORE) return 20;
   if (id === TORCH) return 21;
   if (id === LAVA) return 22;
@@ -210,6 +218,27 @@ const spark = canvas(TILE, TILE);
 pixels(spark, [[3, 3, 10, 2, '#c6d0d5'], [3, 5, 2, 7, '#8999a4'], [5, 11, 6, 2, '#697a88'],
   [10, 6, 3, 5, '#596472'], [12, 4, 2, 2, '#ffb65c'], [14, 2, 1, 2, '#ffe090']]);
 itemIcons[34] = spark.canvas.toDataURL();
+
+const heatRod = canvas(TILE, TILE);
+for (let i = 0; i < 10; i++) {
+  pixels(heatRod, [[3 + i, 12 - i, 2, 2, '#c75435'], [3 + i, 12 - i, 1, 1, '#ffb65c']]);
+}
+itemIcons[42] = heatRod.canvas.toDataURL();
+const powder = canvas(TILE, TILE);
+pixels(powder, [[4, 8, 8, 5, '#ab4939'], [5, 6, 6, 5, '#f18845'], [6, 5, 3, 3, '#ffcf77'],
+  [2, 11, 2, 2, '#e57745'], [11, 9, 3, 3, '#ffab53'], [10, 4, 2, 2, '#dc6644']]);
+itemIcons[43] = powder.canvas.toDataURL();
+for (const id of [44, 45]) {
+  const sword = canvas(TILE, TILE);
+  const edge = id === 44 ? '#9aabb7' : '#e1e9e9';
+  const bevel = id === 44 ? '#566475' : '#9bacb7';
+  for (let i = 0; i < 8; i++) {
+    pixels(sword, [[6 + i, 8 - i, 2, 2, bevel], [6 + i, 8 - i, 1, 1, edge]]);
+  }
+  pixels(sword, [[3, 11, 3, 2, '#765343'], [2, 13, 2, 2, '#604437'],
+    [4, 8, 2, 2, '#778995'], [5, 9, 3, 2, '#a7b6ba'], [7, 11, 2, 2, '#778995']]);
+  itemIcons[id] = sword.canvas.toDataURL();
+}
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

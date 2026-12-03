@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK } from './block-ids';
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
+import { Guardians, type SavedGuardian } from './guardians';
 import { GroundItems, type SavedDrop } from './drops';
 import './style.css';
 
@@ -32,6 +33,7 @@ const rock: Record<number, { drop: number; tier: number; time: number }> = {
   [EMBER]: { drop: EMBER, tier: 1, time: 1.8 },
   [SPORE]: { drop: SPORE, tier: 1, time: 1.8 },
   [DUNE]: { drop: DUNE, tier: 0, time: .55 },
+  [FORTRESS_BRICK]: { drop: FORTRESS_BRICK, tier: 1, time: 4.2 },
   [BASALT]: { drop: BASALT, tier: 1, time: 4.1 },
   [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
 };
@@ -40,6 +42,7 @@ interface RealmSave {
   edits: Edit[];
   drops?: SavedDrop[];
   furnaces?: [string, Furnace][];
+  guardians?: SavedGuardian[];
 }
 
 interface Save extends RealmSave {
@@ -51,7 +54,7 @@ interface Save extends RealmSave {
   bench: Slots;
   hand: Slots;
   health: number;
-  deathCause?: 'lava' | 'fall';
+  deathCause?: 'lava' | 'fall' | 'guardian';
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -116,12 +119,14 @@ function loadRealm(realm: Realm, data?: RealmSave) {
   scene.background = realm === 'depths' ? ashSky : sky;
   scene.fog = fog;
   const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm);
-  return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops: new GroundItems(scene, world, data?.drops) };
+  const drops = new GroundItems(scene, world, data?.drops);
+  return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops,
+    guardians: new Guardians(scene, world, drops, data?.guardians) };
 }
 
 const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('depths', saved?.depths) };
 let realm: Realm = saved?.realm === 'depths' ? 'depths' : 'overworld';
-let { scene, world, furnaces, drops } = realms[realm];
+let { scene, world, furnaces, drops, guardians } = realms[realm];
 const surfaceWorld = realms.overworld.world;
 const gateLinks = new Map<string, Gate>();
 if (Array.isArray(saved?.links)) {
@@ -151,7 +156,8 @@ let speedY = 0;
 let grounded = false;
 let fallPeak = player.y;
 let health = saved?.health ?? MAX_HEALTH;
-let deathCause: 'lava' | 'fall' = saved?.deathCause === 'lava' ? 'lava' : 'fall';
+let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian'
+  ? saved.deathCause : 'fall';
 let lavaCooldown = 0;
 let selected = saved?.selected ?? 0;
 const inventory = saved?.inventory ?? emptySlots(36);
@@ -203,7 +209,7 @@ renderBar();
 function save() {
   if (!dirty) return;
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
-    edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(),
+    edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
   });
   const snapshot: Save = {
     ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), realm, links: [...gateLinks],
@@ -281,7 +287,7 @@ function move(axis: 'x' | 'y' | 'z', distance: number) {
   return false;
 }
 
-function hurt(amount: number, cause: 'lava' | 'fall') {
+function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
   health = Math.max(0, health - amount);
   deathCause = cause;
   renderHealth();
@@ -345,10 +351,21 @@ function start() {
   let portalCharge = 0;
   let portalLatch = true;
   const portalMeter = document.querySelector<HTMLProgressElement>('#portal-meter')!;
+  const guardianLabel = document.querySelector<HTMLElement>('#guardian-label')!;
+  const combatRay = new THREE.Ray();
+  let attackCooldown = 0;
+
+  function aimAtGuardian() {
+    if (realm !== 'depths') return;
+    combatRay.origin.copy(camera.position);
+    camera.getWorldDirection(combatRay.direction);
+    return guardians.aim(combatRay, 3.35);
+  }
 
   function changeRealm(destination: Realm) {
+    guardians.clearProjectiles();
     realm = destination;
-    ({ scene, world, furnaces, drops } = realms[realm]);
+    ({ scene, world, furnaces, drops, guardians } = realms[realm]);
     scene.add(outline);
     cracks.attach(scene);
     fragments.attach(scene);
@@ -505,7 +522,9 @@ function start() {
     endMining();
     description.textContent = deathCause === 'lava'
       ? 'Лава оказалась слишком горячей. Можно вернуться в мир.'
-      : 'Ты погиб от падения. Можно вернуться в мир.';
+      : deathCause === 'guardian' ? 'Тебя одолел Угольный страж. Можно вернуться в мир.'
+        : 'Ты погиб от падения. Можно вернуться в мир.';
+    guardians.clearProjectiles();
     play.textContent = 'Возродиться';
     refreshView();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -709,6 +728,18 @@ function start() {
   document.addEventListener('mousedown', event => {
     if (!running) return;
     if (event.button === 0) {
+      const enemy = aimAtGuardian();
+      if (enemy) {
+        endMining();
+        if (attackCooldown > 0) return;
+        const held = inventory[selected]?.id;
+        guardians.hit(enemy, held === IRON_SWORD ? 8 : held === STONE_SWORD ? 6 : 2);
+        attackCooldown = .37;
+        firstPerson.hit();
+        dirty = true;
+        save();
+        return;
+      }
       miningHeld = true;
       firstPerson.hit();
       return;
@@ -770,7 +801,17 @@ function start() {
       const steps = Math.ceil(delta / .01);
       for (let i = 0; i < steps && health; i++) simulate(delta / steps);
       if (!health) showDeath();
-      else tickPortal(delta);
+      else {
+        tickPortal(delta);
+        attackCooldown = Math.max(0, attackCooldown - delta);
+        if (guardians.tick(player, delta, time / 1000, () => {
+          if (health) {
+            hurt(3, 'guardian');
+            showHint('Огненный снаряд Угольного стража!');
+          }
+        })) dirty = true;
+        if (!health) showDeath();
+      }
     }
     if (running && world.advanceFluids(player, Math.min(elapsed, .25), cell => !overlaps(...cell))) {
       dirty = true;
@@ -781,7 +822,10 @@ function start() {
     camera.position.y += EYE;
     updateWaterView();
     camera.rotation.set(pitch, yaw, 0);
-    const aimed = running ? target(isBucket(inventory[selected]?.id)) : undefined;
+    const enemy = running ? aimAtGuardian() : undefined;
+    const labelText = enemy ? `Угольный страж · ${enemy.health} / 16` : '';
+    if (guardianLabel.textContent !== labelText) guardianLabel.textContent = labelText;
+    const aimed = running && !enemy ? target(isBucket(inventory[selected]?.id)) : undefined;
     if (running) tickMining(aimed?.hit, delta);
     outline.visible = Boolean(aimed);
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);
