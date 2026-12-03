@@ -1,16 +1,19 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE } from './block-ids';
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
-import { citadelEntrance } from './citadel';
+import { Arrows } from './arrows';
+import { FinalBattle, type SavedBattle } from './final-battle';
+import { ISLAND_SPAWN } from './island';
+import { citadelEntrance, fillSeal, sealHome } from './citadel';
 import { Shadows, type SavedShadow } from './shadows';
 import { Guardians, type SavedGuardian } from './guardians';
 import { GroundItems, type SavedDrop } from './drops';
@@ -35,6 +38,7 @@ const rock: Record<number, { drop: number; tier: number; time: number }> = {
   [EMBER]: { drop: EMBER, tier: 1, time: 1.8 },
   [SPORE]: { drop: SPORE, tier: 1, time: 1.8 },
   [DUNE]: { drop: DUNE, tier: 0, time: .55 },
+  [ISLAND_STONE]: { drop: ISLAND_STONE, tier: 1, time: 3.8 },
   [CITADEL_BRICK]: { drop: CITADEL_BRICK, tier: 1, time: 3.8 },
   [FORTRESS_BRICK]: { drop: FORTRESS_BRICK, tier: 1, time: 4.2 },
   [BASALT]: { drop: BASALT, tier: 1, time: 4.1 },
@@ -47,18 +51,21 @@ interface RealmSave {
   furnaces?: [string, Furnace][];
   guardians?: SavedGuardian[];
   shadows?: SavedShadow[];
+  battle?: SavedBattle;
 }
 
 interface Save extends RealmSave {
   realm?: Realm;
   depths?: RealmSave;
+  island?: RealmSave;
+  islandReturn?: Cell;
   links?: [string, Gate][];
   inventory: Slots;
   personal: Slots;
   bench: Slots;
   hand: Slots;
   health: number;
-  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow';
+  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'void' | 'dragon';
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -114,24 +121,29 @@ const saved = readSave();
 const sky = new THREE.Color('#a5d6e5');
 const deepWater = new THREE.Color('#276078');
 const ashSky = new THREE.Color('#392330');
+const islandSky = new THREE.Color('#1e1a34');
 const fog = new THREE.Fog(sky, 25, 43);
 const camera = new THREE.PerspectiveCamera(71, 1, .06, 110);
 camera.rotation.order = 'YXZ';
 
 function loadRealm(realm: Realm, data?: RealmSave) {
   const scene = new THREE.Scene();
-  scene.background = realm === 'depths' ? ashSky : sky;
+  scene.background = realm === 'depths' ? ashSky : realm === 'island' ? islandSky : sky;
   scene.fog = fog;
   const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm);
   const drops = new GroundItems(scene, world, data?.drops);
   return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops,
     guardians: new Guardians(scene, world, drops, data?.guardians),
-    shadows: new Shadows(scene, world, drops, data?.shadows) };
+    shadows: new Shadows(scene, world, drops, data?.shadows),
+    battle: new FinalBattle(scene, world, drops, data?.battle), arrows: new Arrows(scene, world) };
 }
 
-const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('depths', saved?.depths) };
-let realm: Realm = saved?.realm === 'depths' ? 'depths' : 'overworld';
-let { scene, world, furnaces, drops, guardians, shadows } = realms[realm];
+const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('depths', saved?.depths),
+  island: loadRealm('island', saved?.island) };
+let realm: Realm = saved?.realm === 'depths' || saved?.realm === 'island' ? saved.realm : 'overworld';
+let islandReturn = saved?.islandReturn?.length === 3 && saved.islandReturn.every(Number.isSafeInteger) ?
+  saved.islandReturn : undefined;
+let { scene, world, furnaces, drops, guardians, shadows, battle, arrows } = realms[realm];
 const surfaceWorld = realms.overworld.world;
 const gateLinks = new Map<string, Gate>();
 if (Array.isArray(saved?.links)) {
@@ -161,7 +173,7 @@ let speedY = 0;
 let grounded = false;
 let fallPeak = player.y;
 let health = saved?.health ?? MAX_HEALTH;
-let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow'
+let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
   ? saved.deathCause : 'fall';
 let lavaCooldown = 0;
 let selected = saved?.selected ?? 0;
@@ -207,7 +219,10 @@ function renderBar() {
     hotbar.append(slot);
   });
   const stack = inventory[selected];
-  selectedName.textContent = stack ? items[stack.id].name : 'Пустой слот';
+  const arrowsLeft = stack?.id === BOW ?
+    inventory.reduce((count, item) => count + (item?.id === ARROW ? item.count : 0), 0) : 0;
+  selectedName.textContent = stack?.id === BOW ? `Лук · стрелы: ${arrowsLeft}` :
+    stack ? items[stack.id].name : 'Пустой слот';
 }
 renderBar();
 
@@ -215,10 +230,10 @@ function save() {
   if (!dirty) return;
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
     edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
-    shadows: state.shadows.serialize(),
+    shadows: state.shadows.serialize(), battle: state.battle.serialize(),
   });
   const snapshot: Save = {
-    ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), realm, links: [...gateLinks],
+    ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
     inventory, personal, bench, hand, health, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
@@ -341,6 +356,7 @@ function simulate(dt: number) {
     fallPeak = Math.max(fallPeak, player.y);
   }
   if (!moved) speedY = 0;
+  if (realm === 'island' && player.y < -25) hurt(MAX_HEALTH, 'void');
   if (Math.abs(player.y - y) > 1e-5) dirty = true;
 }
 
@@ -360,6 +376,44 @@ function start() {
   const enemyLabel = document.querySelector<HTMLElement>('#enemy-label')!;
   const combatRay = new THREE.Ray();
   let attackCooldown = 0;
+  let drawStarted = 0;
+  const bowMeter = document.querySelector<HTMLProgressElement>('#bow-meter')!;
+  const battlePanel = document.querySelector<HTMLElement>('#battle-panel')!;
+  const battleMeter = document.querySelector<HTMLProgressElement>('#battle-meter')!;
+  const battleText = document.querySelector<HTMLElement>('#battle-text')!;
+
+  function updateBattle() {
+    battlePanel.hidden = !running || realm !== 'island';
+    if (battlePanel.hidden) return;
+    const state = battle.status;
+    battleMeter.hidden = state.defeated;
+    battleMeter.value = state.health;
+    const text = state.defeated ? 'Стеклокрыл повержен · Путь домой открыт' :
+      `Стеклокрыл · ${state.landed ? 'на земле' : 'в воздухе'} · Кристаллы: ${state.crystals}`;
+    if (battleText.textContent !== text) battleText.textContent = text;
+  }
+
+  function cancelBow() {
+    drawStarted = 0;
+    bowMeter.hidden = true;
+  }
+
+  function attackRanged(ray: THREE.Ray, range: number, damage: number) {
+    if (realm === 'island') {
+      if (!battle.hit(ray, range, damage, true)) return false;
+    } else if (realm === 'depths') {
+      const enemy = guardians.aim(ray, range);
+      if (!enemy) return false;
+      guardians.hit(enemy, damage);
+    } else {
+      const enemy = shadows.aim(ray, range);
+      if (!enemy) return false;
+      shadows.hit(enemy, damage);
+    }
+    dirty = true;
+    save();
+    return true;
+  }
 
   const seeker = document.querySelector<HTMLElement>('#seeker')!;
   const seekerArrow = document.querySelector<HTMLElement>('#seeker-arrow')!;
@@ -395,19 +449,23 @@ function start() {
 
   function changeRealm(destination: Realm) {
     guardians.clearProjectiles();
+    arrows.clear();
+    battle.clearHazards();
+    cancelBow();
     realm = destination;
     guidingUntil = 0;
-    ({ scene, world, furnaces, drops, guardians, shadows } = realms[realm]);
+    ({ scene, world, furnaces, drops, guardians, shadows, battle, arrows } = realms[realm]);
     scene.add(outline);
     cracks.attach(scene);
     fragments.attach(scene);
     underwater = false;
     view.classList.remove('underwater');
     const deep = realm === 'depths';
-    scene.background = deep ? ashSky : sky;
-    fog.color.copy(deep ? ashSky : sky);
+    const background = deep ? ashSky : realm === 'island' ? islandSky : sky;
+    scene.background = background;
+    fog.color.copy(background);
     fog.near = deep ? 11 : 25;
-    fog.far = deep ? 35 : 43;
+    fog.far = deep ? 35 : realm === 'island' ? 58 : 43;
   }
   changeRealm(realm);
 
@@ -435,20 +493,46 @@ function start() {
       player.set(bx + (counterpart.axis === 'x' ? 1.5 : .5), by + 1.02,
         bz + (counterpart.axis === 'z' ? 1.5 : .5));
     }
+    finishTravel(realm === 'depths' ? 'Пепельные глубины' : 'Обычный мир');
+  }
+
+  function finishTravel(message: string) {
     speedY = 0;
     fallPeak = player.y;
     grounded = false;
     lavaCooldown = 0;
     keys.clear();
     endMining();
-    showHint(realm === 'depths' ? 'Пепельные глубины' : 'Обычный мир');
+    showHint(message);
     dirty = true;
     save();
   }
 
+  function finalTravel(cell: Cell) {
+    if (realm === 'overworld') {
+      islandReturn = sealHome(cell[0], cell[2]);
+      changeRealm('island');
+      const [x,y,z] = ISLAND_SPAWN;
+      player.set(x + .5, y + .02, z + .5);
+      yaw = 0;
+      pitch = -.06;
+      finishTravel('Сначала уничтожь кристаллы на башнях.');
+    } else if (realm === 'island' && battle.status.defeated) {
+      changeRealm('overworld');
+      const [x,y,z] = islandReturn ?? spawn.clone().floor().toArray();
+      if (!world.get(x,y,z) && !world.get(x,y+1,z) && solid(world.get(x,y-1,z))) {
+        player.set(x + .5, y + .02, z + .5);
+      } else {
+        player.copy(spawn);
+      }
+      finishTravel('Стеклокрыл повержен. Ты вернулся домой.');
+    }
+  }
+
   function tickPortal(delta: number) {
     const cell: Cell = [Math.floor(player.x), Math.floor(player.y + .2), Math.floor(player.z)];
-    if (world.getBase(...cell) !== PORTAL) {
+    const id = world.getBase(...cell);
+    if (id !== PORTAL && id !== FINAL_GATE) {
       portalCharge = 0;
       portalLatch = false;
       portalMeter.hidden = true;
@@ -459,20 +543,24 @@ function start() {
     portalMeter.hidden = false;
     portalMeter.value = portalCharge;
     if (portalCharge < portalMeter.max) return;
-    const gate = gateAt(world, cell);
     portalLatch = true;
     portalMeter.hidden = true;
-    if (gate) enterGate(gate);
+    if (id === FINAL_GATE) finalTravel(cell);
+    else if (realm !== 'island') {
+      const gate = gateAt(world, cell);
+      if (gate) enterGate(gate);
+    }
   }
 
   function updateWaterView() {
     const submerged = world.underwater(camera.position);
     if (submerged === underwater) return;
     underwater = submerged;
-    scene.background = submerged ? deepWater : sky;
-    fog.color.copy(submerged ? deepWater : sky);
-    fog.near = submerged ? .8 : 25;
-    fog.far = submerged ? 15 : 43;
+    const background = submerged ? deepWater : realm === 'island' ? islandSky : realm === 'depths' ? ashSky : sky;
+    scene.background = background;
+    fog.color.copy(background);
+    fog.near = submerged ? .8 : realm === 'depths' ? 11 : 25;
+    fog.far = submerged ? 15 : realm === 'island' ? 58 : realm === 'depths' ? 35 : 43;
     view.classList.toggle('underwater', submerged);
   }
   function resize() {
@@ -556,8 +644,12 @@ function start() {
       ? 'Лава оказалась слишком горячей. Можно вернуться в мир.'
       : deathCause === 'guardian' ? 'Тебя одолел Угольный страж. Можно вернуться в мир.'
         : deathCause === 'shadow' ? 'Тебя одолел Странник Тени. Можно вернуться в мир.'
+          : deathCause === 'dragon' ? 'Тебя одолел Стеклокрыл. Можно вернуться в мир.'
+            : deathCause === 'void' ? 'Ты упал за край острова. Можно вернуться в мир.'
           : 'Ты погиб от падения. Можно вернуться в мир.';
     guardians.clearProjectiles();
+    battle.clearHazards();
+    cancelBow();
     play.textContent = 'Возродиться';
     refreshView();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -600,6 +692,7 @@ function start() {
 
   function openInventory(size: 2 | 3, furnace?: Furnace) {
     endMining();
+    cancelBow();
     panel.open(size, furnace);
     running = false;
     keys.clear();
@@ -609,7 +702,7 @@ function start() {
 
   play.addEventListener('click', () => {
     if (!health) {
-      if (realm === 'depths') changeRealm('overworld');
+      if (realm !== 'overworld') changeRealm('overworld');
       const x = Math.floor(spawn.x);
       const z = Math.floor(spawn.z);
       let surface = MAX_Y;
@@ -634,6 +727,7 @@ function start() {
     refreshView();
     if (!running) {
       keys.clear();
+      cancelBow();
       endMining();
       if (health) play.textContent = 'Продолжить';
       save();
@@ -655,6 +749,7 @@ function start() {
 
   function select(index: number) {
     selected = index;
+    cancelBow();
     resetMining();
     dirty = true;
     renderBar();
@@ -709,6 +804,23 @@ function start() {
   canvas.addEventListener('contextmenu', event => event.preventDefault());
   window.addEventListener('mouseup', event => {
     if (event.button === 0) endMining();
+    if (event.button !== 2 || !drawStarted) return;
+    const charge = Math.min(1, (performance.now() - drawStarted) / 720);
+    cancelBow();
+    if (!running || inventory[selected]?.id !== BOW || charge < .12) return;
+    const ammo = inventory.findIndex(stack => stack?.id === ARROW);
+    if (ammo < 0) {
+      showHint('Для лука нужны стрелы.');
+      return;
+    }
+    const stack = inventory[ammo]!;
+    if (--stack.count === 0) inventory[ammo] = null;
+    camera.getWorldDirection(combatRay.direction);
+    arrows.shoot(camera.position, combatRay.direction, charge);
+    firstPerson.hit();
+    renderBar();
+    dirty = true;
+    save();
   });
   function useBucket(stack: Stack, aimed: NonNullable<ReturnType<typeof target>>) {
     const source = world.getBase(...aimed.hit);
@@ -761,11 +873,23 @@ function start() {
   document.addEventListener('mousedown', event => {
     if (!running) return;
     if (event.button === 0) {
+      const held = inventory[selected]?.id;
+      if (realm === 'island' && attackCooldown <= 0) {
+        combatRay.origin.copy(camera.position);
+        camera.getWorldDirection(combatRay.direction);
+        if (battle.hit(combatRay, 3.55, held === IRON_SWORD ? 10 : held === STONE_SWORD ? 8 : 3, false)) {
+          endMining();
+          attackCooldown = .37;
+          firstPerson.hit();
+          dirty = true;
+          save();
+          return;
+        }
+      }
       const enemy = aimAtEnemy();
       if (enemy) {
         endMining();
         if (attackCooldown > 0) return;
-        const held = inventory[selected]?.id;
         enemy.hit(held === IRON_SWORD ? 8 : held === STONE_SWORD ? 6 : 2);
         attackCooldown = .37;
         firstPerson.hit();
@@ -779,9 +903,32 @@ function start() {
     }
     if (event.button !== 2) return;
     const stack = inventory[selected];
+    if (stack?.id === BOW) {
+      if (!inventory.some(item => item?.id === ARROW)) showHint('Для лука нужны стрелы.');
+      else drawStarted = performance.now();
+      return;
+    }
     if (stack?.id === SEEKER_EYE) {
-      if (realm === 'overworld') guidingUntil = performance.now() + 8500;
-      else showHint('Око указывает путь к цитадели в Обычном мире.');
+      if (realm !== 'overworld') showHint('Око указывает путь к цитадели в Обычном мире.');
+      else {
+        const aimed = target();
+        const socket = aimed ? world.getBase(...aimed.hit) : 0;
+        if (aimed && socket === FINAL_SOCKET) {
+          const result = fillSeal(world, aimed.hit);
+          if (!result) return;
+          if (result.blocked) {
+            showHint('Освободи девять ячеек в центре печати.');
+            return;
+          }
+          if (--stack.count === 0) inventory[selected] = null;
+          showHint(result.count === 12 ? 'Печать открыта. Встань в центр.' : `Гнёзда печати: ${result.count} / 12`);
+          firstPerson.hit();
+          renderBar();
+          dirty = true;
+          save();
+        } else if (socket === SEALED_SOCKET) showHint('В этом гнезде уже есть Око.');
+        else guidingUntil = performance.now() + 8500;
+      }
       return;
     }
     const aimed = target(isBucket(stack?.id));
@@ -817,7 +964,7 @@ function start() {
         overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
     const [x, , z] = aimed.clear;
     const occupied = world.get(...aimed.clear);
-    if (occupied === TORCH || occupied === PORTAL) return;
+    if (occupied === TORCH || occupied === PORTAL || occupied === FINAL_GATE) return;
     if (stack.id === TORCH && (occupied || !solid(world.get(x, y - 1, z)))) {
       showHint('Факел устанавливается на верхнюю грань твёрдого блока.');
       return;
@@ -856,6 +1003,10 @@ function start() {
             if (health) hurt(4, 'shadow');
           })) dirty = true;
         }
+        if (battle.tick(player, delta, time / 1000, amount => {
+          if (health) hurt(amount, 'dragon');
+        })) dirty = true;
+        arrows.tick(delta, attackRanged);
         if (!health) showDeath();
       }
     }
@@ -869,6 +1020,9 @@ function start() {
     updateWaterView();
     camera.rotation.set(pitch, yaw, 0);
     updateSeeker(time);
+    updateBattle();
+    bowMeter.hidden = !drawStarted;
+    if (drawStarted) bowMeter.value = Math.min(1, (time - drawStarted) / 720);
     const enemy = running ? aimAtEnemy() : undefined;
     const labelText = enemy ? `${enemy.label} · ${enemy.health} / ${enemy.max}` : '';
     if (enemyLabel.textContent !== labelText) enemyLabel.textContent = labelText;

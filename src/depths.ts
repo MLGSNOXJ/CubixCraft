@@ -17,7 +17,7 @@ const zones = [
   { top: BASALT, biome: 'Чёрные дельты' },
 ];
 
-export type Realm = 'overworld' | 'depths';
+export type Realm = 'overworld' | 'depths' | 'island';
 
 export function depthsColumn(x: number, z: number) {
   const temperature = climate(x / 39, z / 39);

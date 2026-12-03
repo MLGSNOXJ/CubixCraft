@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH } from './block-ids';
+import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH, FINAL_GATE } from './block-ids';
 import { FluidFlow, liquid } from './fluids';
+import { islandBlock, islandColumn } from './island';
 import { citadelBlock, citadelTop } from './citadel';
 import { fortressBlock } from './fortress';
 import { depthsColumn, type Realm } from './depths';
@@ -47,7 +48,7 @@ function terrainHeight(x: number, z: number) {
 }
 const SEA = 8;
 const key = (x: number, z: number) => `${x},${z}`;
-export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH && id !== PORTAL;
+export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH && id !== PORTAL && id !== FINAL_GATE;
 const directions = [
   { d: [1, 0, 0], shade: .82, corners: [[1,0,1],[1,0,0],[1,1,1],[1,1,0]] },
   { d: [-1, 0, 0], shade: .69, corners: [[0,0,0],[0,0,1],[0,1,0],[0,1,1]] },
@@ -78,6 +79,11 @@ export class World {
     const k = key(x, z);
     const cached = this.columns.get(k);
     if (cached) return cached;
+    if (this.realm === 'island') {
+      const result = islandColumn(x, z);
+      this.columns.set(k, result);
+      return result;
+    }
     if (this.realm === 'depths') {
       const result = depthsColumn(x, z);
       this.columns.set(k, result);
@@ -107,11 +113,12 @@ export class World {
   }
 
   getBase(x: number, y: number, z: number): number {
-    if (y < MIN_Y) return 9;
+    if (y < MIN_Y) return this.realm === 'island' ? 0 : 9;
     if (y > MAX_Y) return 0;
     const changed = this.edits.get(key(x, z))?.get(y);
     if (changed !== undefined) return changed;
     const c = this.column(x, z);
+    if (this.realm === 'island') return islandBlock(x, y, z, c.height);
     if (y === MIN_Y) return 9;
     if (this.realm === 'depths') {
       const structure = fortressBlock(x, y, z, this.heightAt);
@@ -245,6 +252,12 @@ export class World {
   }
 
   stream(player: THREE.Vector3) {
+    if (this.realm === 'island' && !this.center) {
+      // Draw the small arena as a whole before the first frame after the portal.
+      for (let cz = -2; cz <= 1; cz++) for (let cx = -2; cx <= 1; cx++) {
+        if (!this.meshes.has(key(cx, cz))) this.build(cx, cz);
+      }
+    }
     this.torchLight.updatePlayer(player);
     const { x, z } = player;
     const cx = Math.floor(x / SIZE);
@@ -262,7 +275,11 @@ export class World {
       }
       this.pending.sort(([ax, az], [bx, bz]) =>
         (ax - cx) ** 2 + (az - cz) ** 2 - (bx - cx) ** 2 - (bz - cz) ** 2);
-      for (const k of this.meshes.keys()) if (!wanted.has(k)) this.remove(k);
+      for (const k of this.meshes.keys()) {
+        const [mx, mz] = k.split(',').map(Number);
+        const arena = this.realm === 'island' && mx >= -2 && mx <= 1 && mz >= -2 && mz <= 1;
+        if (!arena && !wanted.has(k)) this.remove(k);
+      }
       for (const k of this.columns.keys()) {
         const [bx, bz] = k.split(',').map(Number);
         if (Math.abs(bx - x) > 65 || Math.abs(bz - z) > 65) this.columns.delete(k);
@@ -320,6 +337,7 @@ export class World {
           const surfaceY = isLiquid ? this.liquidSurface(x, y, z, id) : 1;
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
+            if (id === FINAL_GATE && dy !== 1) continue;
             if (id === PORTAL ? (portalAlongX ? dz !== 1 : dx !== 1) : id !== TORCH && solid(adjacent)) continue;
             let faceBase = 0;
             if (isLiquid && adjacent === id) {
@@ -331,18 +349,19 @@ export class World {
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
             const cover = this.column(x + dx, z + dz).height - y - dy;
-            const sky = id === TORCH || id === LAVA || id === PORTAL ? 1 :
+            const sky = id === TORCH || id === LAVA || id === PORTAL || id === FINAL_GATE ? 1 :
               this.realm === 'depths' ? .46 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
-              if (id === PORTAL) positions.push(lx + (portalAlongX ? vx : .5), y + vy, lz + (portalAlongX ? .5 : vz));
+              if (id === FINAL_GATE) positions.push(lx + vx, y + .09, lz + vz);
+              else if (id === PORTAL) positions.push(lx + (portalAlongX ? vx : .5), y + vy, lz + (portalAlongX ? .5 : vz));
               else if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
               else positions.push(lx + vx, y + faceBase + vy * (surfaceY - faceBase), lz + vz);
               ambient.push(sky);
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
             });
-            const faceIndices = id === WATER ? waterIndices : id === PORTAL ? portalIndices : indices;
+            const faceIndices = id === WATER ? waterIndices : id === PORTAL || id === FINAL_GATE ? portalIndices : indices;
             faceIndices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
           }
         }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -61,9 +61,12 @@ const palettes: Record<number, string[]> = {
   32: ['#697970', '#849285', '#50615d', '#a8ab91'],
   33: ['#536b64', '#729387', '#3f5754', '#91b097'],
   34: ['#696d62', '#8e9571', '#505852', '#a6a87c'],
+  35: ['#abb297', '#d2d7a8', '#788d7c', '#9cbb9d'],
+  36: ['#2f3156', '#544871', '#8756b1', '#b48ad0'],
+  37: ['#b2aa95', '#c4bca7', '#9c9488', '#d5c7aa'],
 };
 
-for (let index = 1; index < 35; index++) {
+for (let index = 1; index < 38; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
   if (index === 5 || index === 11) {
@@ -126,6 +129,8 @@ for (let index = 1; index < 35; index++) {
         [(y + 3) % 8 + 8, y - 3, 1, 3, grout]]);
     }
   }
+  if (index === 35) pixels(tile, [[2, 2, 12, 12, '#a4b797'], [3, 3, 10, 10, '#547471'],
+    [5, 5, 6, 6, '#9fd2a8'], [7, 5, 2, 6, '#3e5b55'], [8, 7, 2, 1, '#e3efbb']]);
   if (index === 34) pixels(tile, [[2, 2, 12, 12, '#a4b797'], [3, 3, 10, 10, '#405852'],
     [5, 5, 6, 6, '#2f3c3b'], [7, 7, 2, 2, '#0f2929']]);
   tiles[index] = tile.canvas.toDataURL();
@@ -149,6 +154,9 @@ export function faceTile(id: number, vertical: number) {
   if (id === FORTRESS_BRICK) return 31;
   if (id === CITADEL_BRICK) return 32;
   if (id === FINAL_SOCKET) return vertical > 0 ? 34 : 33;
+  if (id === SEALED_SOCKET) return vertical > 0 ? 35 : 33;
+  if (id === FINAL_GATE) return 36;
+  if (id === ISLAND_STONE) return 37;
   if (id === DIAMOND_ORE) return 20;
   if (id === TORCH) return 21;
   if (id === LAVA) return 22;
@@ -256,6 +264,23 @@ const eye = canvas(TILE, TILE);
 pixels(eye, [[1, 6, 14, 4, '#466d63'], [3, 4, 10, 8, '#b5c990'], [5, 4, 6, 8, '#73aa81'],
   [7, 5, 2, 6, '#334f44'], [9, 6, 2, 2, '#dcf3b2']]);
 itemIcons[47] = eye.canvas.toDataURL();
+
+const heart = canvas(TILE, TILE);
+pixels(heart, [[4, 4, 8, 8, '#ae93d5'], [2, 5, 12, 4, '#795eaf'], [5, 3, 6, 5, '#d6c6fb'],
+  [6, 10, 4, 4, '#9e81c6'], [7, 6, 3, 3, '#f2e7fb']]);
+itemIcons[53] = heart.canvas.toDataURL();
+const bow = canvas(TILE, TILE);
+pixels(bow, [[10, 2, 2, 12, '#d1d6b7'], [7, 2, 3, 2, '#c28c54'], [5, 4, 3, 3, '#a6744b'],
+  [4, 6, 2, 4, '#d1a26a'], [5, 10, 3, 3, '#a6744b'], [7, 12, 3, 2, '#c28c54']]);
+itemIcons[54] = bow.canvas.toDataURL();
+const arrow = canvas(TILE, TILE);
+for (let i = 0; i < 10; i++) pixels(arrow, [[3 + i, 12 - i, 1, 2, '#a58a69']]);
+pixels(arrow, [[10, 2, 4, 4, '#bac7ce'], [3, 10, 3, 3, '#ccd0b8']]);
+itemIcons[55] = arrow.canvas.toDataURL();
+const fiber = canvas(TILE, TILE);
+pixels(fiber, [[4, 5, 7, 2, '#afbd85'], [3, 7, 2, 4, '#819d74'], [5, 10, 6, 2, '#d1d8a6'],
+  [10, 6, 2, 4, '#a0b579'], [6, 6, 2, 4, '#ccd6a3']]);
+itemIcons[56] = fiber.canvas.toDataURL();
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

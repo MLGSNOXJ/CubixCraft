@@ -4,7 +4,9 @@
 <body>
   <div id="view"></div>
   <div id="hud" hidden>
-    <div id="status"></div><div id="enemy-label"></div><div id="seeker" hidden><span id="seeker-arrow" aria-hidden="true">▲</span><span id="seeker-distance"></span></div><progress id="portal-meter" max="1.25" value="0" aria-label="Переход через портал" hidden></progress><div id="aim" aria-hidden="true"></div>
+    <div id="status"></div>
+    <div id="battle-panel" hidden><span id="battle-text"></span><progress id="battle-meter" max="96" value="96" aria-label="Здоровье Стеклокрыла"></progress></div>
+    <progress id="bow-meter" max="1" value="0" aria-label="Натяжение лука" hidden></progress><div id="enemy-label"></div><div id="seeker" hidden><span id="seeker-arrow" aria-hidden="true">▲</span><span id="seeker-distance"></span></div><progress id="portal-meter" max="1.25" value="0" aria-label="Переход через портал" hidden></progress><div id="aim" aria-hidden="true"></div>
     <div id="inventory"><div id="gameplay-hint" role="status"></div><div id="selected"></div><div id="health" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="20"><div id="health-fill"></div><span id="health-label"></span></div><div id="bar"></div></div>
   </div>
   <main id="menu">

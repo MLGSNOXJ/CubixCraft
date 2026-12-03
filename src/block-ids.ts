@@ -16,3 +16,6 @@ export const BASALT = 40;
 export const FORTRESS_BRICK = 41;
 export const CITADEL_BRICK = 48;
 export const FINAL_SOCKET = 49;
+export const SEALED_SOCKET = 50;
+export const FINAL_GATE = 51;
+export const ISLAND_STONE = 52;
