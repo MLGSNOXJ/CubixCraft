@@ -159,7 +159,7 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
   accent-color: #c493ef;
 }
 
-#guardian-label {
+#enemy-label {
   position: absolute;
   top: calc(50% + 28px);
   left: 50%;
@@ -171,4 +171,20 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
   font-size: .79rem;
   white-space: nowrap;
 }
-#guardian-label:empty { display: none; }
+#enemy-label:empty { display: none; }
+
+#seeker {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: #d7edc4;
+  background: #182b25e8;
+  font-size: .82rem;
+}
+#seeker-arrow { display: inline-block; color: #a9d894; }

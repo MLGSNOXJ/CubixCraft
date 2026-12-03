@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { fortressNear } from './fortress';
 import { HEAT_ROD } from './items';
 import type { GroundItems } from './drops';
-import { solid, type World } from './world';
+import type { World } from './world';
+import { blocked, clearSight } from './combat';
 
 type Triple = [number, number, number];
 export type SavedGuardian = {
@@ -83,18 +84,6 @@ export class Guardians {
     }));
   }
 
-  private blocked(p: THREE.Vector3) {
-    return solid(this.world.get(Math.floor(p.x), Math.floor(p.y), Math.floor(p.z)));
-  }
-
-  private sees(from: THREE.Vector3, to: THREE.Vector3) {
-    const count = Math.ceil(from.distanceTo(to) / .16);
-    for (let i = 1; i < count; i++) {
-      if (this.blocked(this.sightStep.lerpVectors(from, to, i / count))) return false;
-    }
-    return true;
-  }
-
   private discover(player: THREE.Vector3) {
     const { x, z, floor } = fortressNear(player.x, player.z);
     if (Math.hypot(player.x - x, player.z - z) > 31) return false;
@@ -131,7 +120,7 @@ export class Guardians {
       const steps = Math.max(1, Math.ceil(distance / .11));
       for (let step = 0; step < steps; step++) {
         const pos = shot.mesh.position.addScaledVector(shot.velocity, delta / steps);
-        if (this.blocked(pos)) break;
+        if (blocked(this.world, pos)) break;
         if (Math.abs(pos.x - player.x) < .44 && Math.abs(pos.z - player.z) < .44 &&
             pos.y >= player.y && pos.y <= player.y + 1.78) {
           onHit();
@@ -156,7 +145,7 @@ export class Guardians {
       const hit = ray.intersectSphere(this.hitSphere, this.hitPoint);
       if (!hit) continue;
       const range = hit.distanceTo(ray.origin);
-      if (range > distance || !this.sees(ray.origin, hit)) continue;
+      if (range > distance || !clearSight(this.world, ray.origin, hit, this.sightStep)) continue;
       distance = range;
       target = state;
     }
@@ -187,7 +176,7 @@ export class Guardians {
       if (!state.health) {
         state.respawn = Math.max(0, state.respawn - delta);
         changed = true;
-        if (state.respawn > 0 || state.home.distanceToSquared(focus) < 3.5 ** 2 || this.blocked(state.home)) continue;
+        if (state.respawn > 0 || state.home.distanceToSquared(focus) < 3.5 ** 2 || blocked(this.world, state.home)) continue;
         state.health = MAX_HEALTH;
         state.position.copy(state.home);
         state.cooldown = 2;
@@ -197,7 +186,7 @@ export class Guardians {
         this.scene.add(state.mesh);
       }
       const distance = state.position.distanceTo(focus);
-      const clear = distance < 13 && this.sees(state.position, focus);
+      const clear = distance < 13 && clearSight(this.world, state.position, focus, this.sightStep);
       if (clear) {
         state.cooldown -= delta;
         if (state.cooldown <= 0) {
@@ -210,7 +199,7 @@ export class Guardians {
       const turn = time * .85 + state.home.x;
       const next = new THREE.Vector3(state.home.x + Math.cos(turn) * 1.15,
         state.home.y + Math.sin(turn * 1.7) * .17, state.home.z + Math.sin(turn) * 1.15);
-      if (!this.blocked(next) && this.sees(state.position, next)) {
+      if (!blocked(this.world, next) && clearSight(this.world, state.position, next, this.sightStep)) {
         const previous = state.position.clone();
         state.position.lerp(next, Math.min(1, delta * 2.7));
         changed ||= previous.distanceToSquared(state.position) > .000001;

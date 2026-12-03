@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -23,6 +23,8 @@ export const HEAT_ROD = 42;
 export const HEAT_POWDER = 43;
 export const STONE_SWORD = 44;
 export const IRON_SWORD = 45;
+export const SHADOW_PEARL = 46;
+export const SEEKER_EYE = 47;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
@@ -59,6 +61,10 @@ export const items = [
   { name: 'Жаровой порошок', color: '#eb994f', limit: 64, placeable: false },
   { name: 'Каменный меч', color: '#a1aab2', limit: 1, placeable: false },
   { name: 'Железный меч', color: '#c4d2d4', limit: 1, placeable: false },
+  { name: 'Теневая жемчужина', color: '#58a29c', limit: 16, placeable: false },
+  { name: 'Око проводника', color: '#8bbe91', limit: 64, placeable: false },
+  { name: 'Кирпич цитадели', color: '#899384', limit: 64, placeable: true },
+  { name: 'Гнездо печати', color: '#6f8c79', limit: 64, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -104,6 +110,7 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shapeless: [SHADOW_PEARL, HEAT_POWDER], result: { id: SEEKER_EYE, count: 1 } },
   { shapeless: [HEAT_ROD], result: { id: HEAT_POWDER, count: 2 } },
   { shaped: [[COBBLESTONE], [COBBLESTONE], [STICK]], result: { id: STONE_SWORD, count: 1 } },
   { shaped: [[IRON_INGOT], [IRON_INGOT], [STICK]], result: { id: IRON_SWORD, count: 1 } },

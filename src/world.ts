@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH } from './block-ids';
 import { FluidFlow, liquid } from './fluids';
+import { citadelBlock, citadelTop } from './citadel';
 import { fortressBlock } from './fortress';
 import { depthsColumn, type Realm } from './depths';
 import { caveLake, surfaceLake, type Lake } from './lava-lakes';
@@ -122,6 +123,8 @@ export class World {
       if (y <= c.height + (c.growth ?? 0)) return c.top;
       return 0;
     }
+    const ruins = citadelBlock(x, y, z, this.heightAt);
+    if (ruins !== undefined) return ruins;
     const shelf = c.surfaceLake;
     if (shelf?.interior && y > shelf.floor && y <= shelf.level) return LAVA;
     if (shelf && y === c.height) return 3;
@@ -303,11 +306,12 @@ export class World {
         const c = this.column(x, z);
         const edited = this.edits.get(key(x, z));
         let ceiling = Math.max(SEA, c.height + 8, this.flow.height(x, z), c.surfaceLake?.level ?? MIN_Y, (c.roof ?? MIN_Y) + 10);
+        if (this.realm === 'overworld') ceiling = Math.max(ceiling, citadelTop(x, z, this.heightAt));
         for (const y of edited?.keys() ?? []) ceiling = Math.max(ceiling, y);
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
-          if (id === TORCH && !this.hasEdit(x, y, z) && this.realm === 'depths') {
+          if (id === TORCH && !this.hasEdit(x, y, z)) {
             this.torchLight.updateBlock(x, y, z, true);
           }
           const isLiquid = liquid(id);

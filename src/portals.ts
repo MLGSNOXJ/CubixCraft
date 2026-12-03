@@ -1,4 +1,4 @@
-import { OBSIDIAN, PORTAL, BASALT, FORTRESS_BRICK } from './block-ids';
+import { OBSIDIAN, PORTAL, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET } from './block-ids';
 import { MAX_Y, MIN_Y, type Edit, type World } from './world';
 
 export type Cell = [number, number, number];
@@ -89,7 +89,7 @@ export function createArrivalGate(world: World, x: number, z: number, axis: Gate
       for (const [px, pz] of pad) {
         for (let by = y - 1; by <= y + 4; by++) {
           const id = world.getBase(px, by, pz);
-          if (world.hasEdit(px, by, pz) || id === PORTAL || id === FORTRESS_BRICK) clear = false;
+          if (world.hasEdit(px, by, pz) || id === PORTAL || id === FORTRESS_BRICK || id === CITADEL_BRICK || id === FINAL_SOCKET) clear = false;
           edits.push([px, by, pz, by === y - 1 ? (world.realm === 'depths' ? BASALT : 3) : 0]);
         }
       }
