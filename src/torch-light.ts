@@ -10,8 +10,13 @@ export class TorchLight {
   private lastCell = '';
   readonly material = new THREE.MeshBasicMaterial({ vertexColors: true, map: blockAtlas });
 
+  readonly waterMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true, map: blockAtlas, transparent: true,
+    opacity: .53, depthWrite: false, side: THREE.DoubleSide,
+  });
+
   constructor() {
-    this.material.onBeforeCompile = shader => {
+    this.material.onBeforeCompile = this.waterMaterial.onBeforeCompile = shader => {
       shader.uniforms.torchLights = { value: this.lights };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `
         #include <common>

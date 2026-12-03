@@ -19,6 +19,7 @@ export function pouredBlocks(world: World, [x, y, z]: Cell, id: typeof WATER | t
 type Liquid = typeof WATER | typeof LAVA;
 type FlowCell = { cell: Cell; id: Liquid; level: number; steps: number; falling: boolean };
 type ReadBlock = (x: number, y: number, z: number) => number;
+const MAX_HORIZONTAL_FLOW = 6;
 const horizontal = neighbors.filter(([, y]) => y === 0);
 const cellKey = ([x, y, z]: Cell) => `${x},${y},${z}`;
 const offset = ([x, y, z]: Cell, [dx, dy, dz]: Cell): Cell => [x + dx, y + dy, z + dz];
@@ -70,8 +71,8 @@ export class FluidFlow {
       const materialBelow = this.read(...below);
       const vertical = !materialBelow && inside(below);
       const next = vertical ? [below] : horizontal.map(direction => offset(flow.cell, direction));
-      const level = vertical ? 1 : flow.level + 1;
-      if (level > (flow.id === WATER ? 7 : 3)) continue;
+      const level = vertical ? 0 : flow.level + 1;
+      if (level > MAX_HORIZONTAL_FLOW) continue;
       for (const cell of next) {
         if (!inside(cell) || this.read(...cell) !== 0) continue;
         const key = cellKey(cell);

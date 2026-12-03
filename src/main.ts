@@ -92,8 +92,11 @@ const selectedName = document.querySelector<HTMLElement>('#selected')!;
 const keys = new Set<string>();
 const saved = readSave();
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#a5d6e5');
-scene.fog = new THREE.Fog('#a5d6e5', 25, 43);
+const sky = new THREE.Color('#a5d6e5');
+const deepWater = new THREE.Color('#276078');
+const fog = new THREE.Fog(sky, 25, 43);
+scene.background = sky;
+scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(71, 1, .06, 110);
 camera.rotation.order = 'YXZ';
 const world = new World(scene, saved?.edits ?? []);
@@ -303,7 +306,20 @@ function start() {
   const fragments = new BlockFragments(scene);
   const firstPerson = new FirstPersonHand();
   renderer.autoClear = false;
-  document.querySelector('#view')!.append(canvas);
+  const view = document.querySelector<HTMLElement>('#view')!;
+  view.append(canvas);
+  let underwater = false;
+
+  function updateWaterView() {
+    const submerged = world.underwater(camera.position);
+    if (submerged === underwater) return;
+    underwater = submerged;
+    scene.background = submerged ? deepWater : sky;
+    fog.color.copy(submerged ? deepWater : sky);
+    fog.near = submerged ? .8 : 25;
+    fog.far = submerged ? 15 : 43;
+    view.classList.toggle('underwater', submerged);
+  }
   function resize() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
     renderer.setSize(innerWidth, innerHeight);
@@ -632,6 +648,7 @@ function start() {
     world.stream(player);
     camera.position.copy(player);
     camera.position.y += EYE;
+    updateWaterView();
     camera.rotation.set(pitch, yaw, 0);
     const aimed = running ? target(isBucket(inventory[selected]?.id)) : undefined;
     if (running) tickMining(aimed?.hit, delta);

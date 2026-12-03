@@ -198,7 +198,14 @@ export class World {
     if (this.get(x, y + 1, z) === id) return 1;
     const flow = this.flow.get(x, y, z);
     if (!flow || this.getBase(x, y, z)) return .89;
-    return flow.falling ? .91 : .88 - flow.level * (id === WATER ? .09 : .16);
+    return flow.falling ? .91 : .88 - flow.level * (id === WATER ? .09 : .11);
+  }
+
+  underwater(position: THREE.Vector3) {
+    const x = Math.floor(position.x);
+    const y = Math.floor(position.y);
+    const z = Math.floor(position.z);
+    return this.get(x, y, z) === WATER && position.y - y < this.liquidSurface(x, y, z, WATER);
   }
 
   serialize(): Edit[] {
@@ -259,6 +266,7 @@ export class World {
     const positions: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
+    const waterIndices: number[] = [];
     const uvs: number[] = [];
     const ambient: number[] = [];
     const startX = cx * SIZE;
@@ -298,7 +306,8 @@ export class World {
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
             });
-            indices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
+            const faceIndices = id === WATER ? waterIndices : indices;
+            faceIndices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
           }
         }
       }
@@ -308,8 +317,10 @@ export class World {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setAttribute('caveLight', new THREE.Float32BufferAttribute(ambient, 1));
-    geometry.setIndex(indices);
-    const mesh = new THREE.Mesh(geometry, this.torchLight.material);
+    geometry.setIndex(indices.concat(waterIndices));
+    if (indices.length) geometry.addGroup(0, indices.length, 0);
+    if (waterIndices.length) geometry.addGroup(indices.length, waterIndices.length, 1);
+    const mesh = new THREE.Mesh(geometry, [this.torchLight.material, this.torchLight.waterMaterial]);
     mesh.position.set(startX, 0, startZ);
     const k = key(cx, cz);
     this.remove(k);

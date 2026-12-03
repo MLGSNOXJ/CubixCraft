@@ -136,3 +136,15 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
 #furnace-status { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: .82rem; color: #e6cc97; }
 #furnace-progress { width: 110px; height: 8px; accent-color: #e9aa62; }
 .slot-placeholder { font-size: .53rem; color: #c9dcd5; }
+
+#view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, #247da41c 18%, #123e6a51 100%);
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+#view.underwater::after { opacity: 1; }
