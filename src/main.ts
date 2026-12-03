@@ -533,10 +533,10 @@ function start() {
     if (event.button === 0) endMining();
   });
   function useBucket(stack: Stack, aimed: NonNullable<ReturnType<typeof target>>) {
-    const source = world.get(...aimed.hit);
+    const source = world.getBase(...aimed.hit);
     if (stack.id === BUCKET) {
       if (!liquid(source)) {
-        showHint('Наведи ведро на воду или лаву.');
+        showHint('Ведром можно зачерпнуть только источник воды или лавы.');
         return;
       }
       const filled = { id: source === WATER ? WATER_BUCKET : LAVA_BUCKET, count: 1 };
@@ -551,7 +551,7 @@ function start() {
       world.set(...aimed.hit, 0);
     } else {
       const [, y] = aimed.clear;
-      if (y <= MIN_Y || y > MAX_Y || world.get(...aimed.clear) !== 0) return;
+      if (y <= MIN_Y || y > MAX_Y || world.getBase(...aimed.clear) !== 0) return;
       const edits = pouredBlocks(world, aimed.clear, stack.id === WATER_BUCKET ? WATER : LAVA);
       if (edits.some(([x, by, z, id]) => id === OBSIDIAN && overlaps(x, by, z))) {
         showHint('Отойди от места, где образуется обсидиан.');
@@ -624,6 +624,10 @@ function start() {
       const steps = Math.ceil(delta / .01);
       for (let i = 0; i < steps && health; i++) simulate(delta / steps);
       if (!health) showDeath();
+    }
+    if (running && world.advanceFluids(player, Math.min(elapsed, .25), cell => !overlaps(...cell))) {
+      dirty = true;
+      save();
     }
     world.stream(player);
     camera.position.copy(player);

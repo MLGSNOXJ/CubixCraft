@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
 import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER } from './block-ids';
-import { liquid } from './fluids';
+import { FluidFlow, liquid } from './fluids';
+import { caveLake, surfaceLake, type Lake } from './lava-lakes';
 import { caveColumn } from './caves';
 import { TorchLight } from './torch-light';
 import { faceTile, tileUV } from './textures';
@@ -25,7 +26,7 @@ export const blocks = [
   { name: 'Булыжник', color: '#687483' },
 ] as const;
 export type Edit = [number, number, number, number];
-type Column = { height: number; biome: string; top: number; tree: number; caves?: Uint8Array };
+type Column = { height: number; biome: string; top: number; tree: number; caves?: Uint8Array; surfaceLake?: Lake; caveLake?: Lake };
 
 function random(seed: number) {
   return () => {
@@ -37,7 +38,10 @@ function random(seed: number) {
 const terrain = createNoise2D(random(1207));
 const weather = createNoise2D(random(1779));
 const details = createNoise2D(random(2041));
-const lavaFields = createNoise2D(random(9203));
+function terrainHeight(x: number, z: number) {
+  const elevation = terrain(x / 77, z / 77);
+  return Math.floor(12 + elevation * 11 + details(x / 21, z / 21) * 2 + Math.max(0, elevation - .35) * 24);
+}
 const SEA = 8;
 const key = (x: number, z: number) => `${x},${z}`;
 export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH;
@@ -56,6 +60,9 @@ export class World {
   private meshes = new Map<string, THREE.Mesh>();
   private torchLight = new TorchLight();
   private center = '';
+  private flow = new FluidFlow((x, y, z) => this.getBase(x, y, z), MIN_Y, MAX_Y);
+  private fluidTime = 0;
+  private fluidMeshes = new Set<string>();
   private pending: [number, number][] = [];
 
   constructor(private scene: THREE.Scene, edits: Edit[]) {
@@ -66,37 +73,46 @@ export class World {
     const k = key(x, z);
     const cached = this.columns.get(k);
     if (cached) return cached;
-    const elevation = terrain(x / 77, z / 77);
     const climate = weather(x / 100, z / 100);
-    const variation = details(x / 21, z / 21);
-    const height = Math.floor(12 + elevation * 11 + variation * 2 + Math.max(0, elevation - .35) * 24);
+    const lake = surfaceLake(x, z, terrainHeight);
+    const terrain = terrainHeight(x, z);
+    const height = lake ? (lake.interior ? lake.floor : Math.max(terrain, lake.floor)) : terrain;
     const forest = climate > .17;
     const cold = climate < -.38;
     const mountain = height > 22;
     const biome = height < SEA - 1 ? 'Океан' : mountain ? 'Горы' :
       cold ? 'Снежные земли' : climate > .53 ? 'Пустыня' : forest ? 'Лес' : 'Равнины';
-    const top = biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
+    const top = lake ? 3 : biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
       cold || height > 30 ? 8 : mountain ? 3 : 1;
     const tree = (top === 1 || top === 8) && height > SEA + 1 &&
       details(x * .74, z * .74) > (forest ? .79 : .90) ? 4 : 0;
-    const result = { height, top, tree, biome };
+    const result = { height, top, tree, biome, surfaceLake: lake, caveLake: caveLake(x, z) };
     this.columns.set(k, result);
     return result;
   }
 
   get(x: number, y: number, z: number): number {
+    return this.getBase(x, y, z) || this.flow.get(x, y, z)?.id || 0;
+  }
+
+  getBase(x: number, y: number, z: number): number {
     if (y < MIN_Y) return 9;
     if (y > MAX_Y) return 0;
     const changed = this.edits.get(key(x, z))?.get(y);
     if (changed !== undefined) return changed;
     const c = this.column(x, z);
     if (y === MIN_Y) return 9;
+    const shelf = c.surfaceLake;
+    if (shelf?.interior && y > shelf.floor && y <= shelf.level) return LAVA;
+    if (shelf && y === c.height) return 3;
+    const lake = c.caveLake;
+    if (lake && y >= lake.level - 5 && y <= lake.roof && y <= c.height - 4) {
+      if (y <= lake.floor) return 3;
+      return lake.interior && y <= lake.level ? LAVA : 0;
+    }
     if (y <= c.height) {
       c.caves ??= caveColumn(x, z, MIN_Y, c.height, (bx, bz) => this.column(bx, bz).height);
-      if (c.caves[y - MIN_Y]) {
-        if (y <= -23 && !c.caves[y - MIN_Y - 1] && lavaFields(x / 14, z / 14) > .12) return LAVA;
-        return 0;
-      }
+      if (c.caves[y - MIN_Y]) return 0;
     }
     if (y === c.height) return c.top;
     if (y < c.height) {
@@ -119,7 +135,7 @@ export class World {
       }
       return 3;
     }
-    if (y <= SEA) return WATER;
+    if (!shelf && y <= SEA) return WATER;
     if (c.tree && y <= c.height + c.tree) return 5;
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
@@ -139,6 +155,7 @@ export class World {
     if (!column) this.edits.set(k, column = new Map());
     column.set(y, id);
     this.torchLight.updateBlock(x, y, z, id === TORCH);
+    this.flow.noteEdit([x, y, z]);
   }
 
   set(x: number, y: number, z: number, id: number) {
@@ -159,6 +176,29 @@ export class World {
         this.build(cx, cz);
       }
     }
+  }
+
+  advanceFluids(player: THREE.Vector3, delta: number, canHarden: (cell: [number, number, number]) => boolean) {
+    this.fluidTime += delta;
+    if (this.fluidTime < .08) return false;
+    const { changed, solidified } = this.flow.update(player.x, player.z, this.fluidTime, canHarden);
+    this.fluidTime = 0;
+    for (const [x, , z] of changed) {
+      for (const [bx, bz] of [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+        const chunk = key(Math.floor(bx / SIZE), Math.floor(bz / SIZE));
+        if (this.meshes.has(chunk)) this.fluidMeshes.add(chunk);
+      }
+    }
+    if (!solidified.length) return false;
+    this.setMany(solidified);
+    return true;
+  }
+
+  private liquidSurface(x: number, y: number, z: number, id: number) {
+    if (this.get(x, y + 1, z) === id) return 1;
+    const flow = this.flow.get(x, y, z);
+    if (!flow || this.getBase(x, y, z)) return .89;
+    return flow.falling ? .91 : .88 - flow.level * (id === WATER ? .09 : .16);
   }
 
   serialize(): Edit[] {
@@ -194,6 +234,15 @@ export class World {
         if (Math.abs(bx - x) > 65 || Math.abs(bz - z) > 65) this.columns.delete(k);
       }
     }
+    const dirty = this.fluidMeshes.values().next().value;
+    if (dirty !== undefined) {
+      this.fluidMeshes.delete(dirty);
+      if (this.meshes.has(dirty)) {
+        const [cx, cz] = dirty.split(',').map(Number);
+        this.build(cx, cz);
+        return;
+      }
+    }
     const next = this.pending.shift();
     if (next) this.build(...next);
   }
@@ -220,16 +269,22 @@ export class World {
         const z = startZ + lz;
         const c = this.column(x, z);
         const edited = this.edits.get(key(x, z));
-        let ceiling = Math.max(SEA, c.height + 8);
+        let ceiling = Math.max(SEA, c.height + 8, this.flow.height(x, z), c.surfaceLake?.level ?? MIN_Y);
         for (const y of edited?.keys() ?? []) ceiling = Math.max(ceiling, y);
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
           const isLiquid = liquid(id);
-          const surfaceY = isLiquid && this.get(x, y + 1, z) !== id ? .89 : 1;
+          const surfaceY = isLiquid ? this.liquidSurface(x, y, z, id) : 1;
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
-            if (id !== TORCH && (solid(adjacent) || (isLiquid && adjacent === id))) continue;
+            if (id !== TORCH && solid(adjacent)) continue;
+            let faceBase = 0;
+            if (isLiquid && adjacent === id) {
+              if (dy !== 0) continue;
+              faceBase = this.liquidSurface(x + dx, y, z + dz, id);
+              if (faceBase >= surfaceY) continue;
+            }
             const variation = ((Math.imul(x, 5479) ^ Math.imul(y, 313) ^ Math.imul(z, 7919)) & 15) / 15;
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
@@ -238,7 +293,7 @@ export class World {
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
               if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
-              else positions.push(lx + vx, y + vy * surfaceY, lz + vz);
+              else positions.push(lx + vx, y + faceBase + vy * (surfaceY - faceBase), lz + vz);
               ambient.push(sky);
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
