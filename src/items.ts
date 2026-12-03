@@ -1,3 +1,4 @@
+import { COAL_ORE, IRON_ORE, FURNACE } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -6,11 +7,24 @@ export const WORKBENCH = 11;
 export const COBBLESTONE = 12;
 export const STICK = 13;
 export const WOODEN_PICKAXE = 14;
+export const COAL = 18;
+export const RAW_IRON = 19;
+export const IRON_INGOT = 20;
+export const STONE_PICKAXE = 21;
+export const IRON_PICKAXE = 22;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
   { name: 'Палочка', color: '#bd8b55', limit: 64, placeable: false },
   { name: 'Деревянная кирка', color: '#dca46b', limit: 1, placeable: false },
+  { name: 'Угольная руда', color: '#5e6970', limit: 64, placeable: true },
+  { name: 'Железная руда', color: '#a97d66', limit: 64, placeable: true },
+  { name: 'Печь', color: '#626970', limit: 64, placeable: true },
+  { name: 'Уголь', color: '#38414a', limit: 64, placeable: false },
+  { name: 'Необработанное железо', color: '#b9866a', limit: 64, placeable: false },
+  { name: 'Железный слиток', color: '#c4d2d4', limit: 64, placeable: false },
+  { name: 'Каменная кирка', color: '#84919e', limit: 1, placeable: false },
+  { name: 'Железная кирка', color: '#c4d2d4', limit: 1, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -60,9 +74,18 @@ export const recipes: Recipe[] = [
   { shaped: [[PLANKS], [PLANKS]], result: { id: STICK, count: 2 } },
   { shaped: [[PLANKS, PLANKS], [PLANKS, PLANKS]], result: { id: WORKBENCH, count: 1 } },
   {
-    shaped: [[PLANKS, PLANKS, PLANKS], [0, STICK, 0], [0, STICK, 0]],
-    result: { id: WOODEN_PICKAXE, count: 1 },
+    shaped: [[COBBLESTONE, COBBLESTONE, COBBLESTONE], [COBBLESTONE, 0, COBBLESTONE],
+      [COBBLESTONE, COBBLESTONE, COBBLESTONE]],
+    result: { id: FURNACE, count: 1 },
   },
+  ...[
+    [PLANKS, WOODEN_PICKAXE],
+    [COBBLESTONE, STONE_PICKAXE],
+    [IRON_INGOT, IRON_PICKAXE],
+  ].map(([material, pickaxe]) => ({
+    shaped: [[material, material, material], [0, STICK, 0], [0, STICK, 0]],
+    result: { id: pickaxe, count: 1 },
+  })),
 ];
 
 export function matchRecipe(slots: Slots, size: number): Recipe | undefined {

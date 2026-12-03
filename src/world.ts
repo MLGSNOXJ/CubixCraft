@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { COAL_ORE, IRON_ORE } from './block-ids';
 import { blockAtlas, faceTile, tileUV } from './textures';
 
 export const SIZE = 16;
@@ -87,7 +88,25 @@ export class World {
     const c = this.column(x, z);
     if (y === MIN_Y) return 9;
     if (y === c.height) return c.top;
-    if (y < c.height) return y >= c.height - 3 ? (c.top === 4 ? 4 : 2) : 3;
+    if (y < c.height) {
+      if (y >= c.height - 3) return c.top === 4 ? 4 : 2;
+      if (y < 6 && y > MIN_Y + 1) {
+        const veinX = x >> 2;
+        const veinY = y >> 2;
+        const veinZ = z >> 2;
+        let hash = Math.imul(veinX, 374761393) ^ Math.imul(veinY, 668265263) ^ Math.imul(veinZ, 2147483647);
+        hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+        hash = (hash ^ (hash >>> 16)) >>> 0;
+        const distance = Math.abs((x & 3) - (hash & 3)) +
+          Math.abs((y & 3) - ((hash >>> 2) & 3)) + Math.abs((z & 3) - ((hash >>> 4) & 3));
+        if (distance <= 2) {
+          const kind = (hash >>> 7) % 12;
+          if (kind < 3) return COAL_ORE;
+          if (kind < 5 && y <= 1) return IRON_ORE;
+        }
+      }
+      return 3;
+    }
     if (y <= SEA) return 7;
     if (c.tree && y <= c.height + c.tree) return 5;
     for (let dz = -2; dz <= 2; dz++) {

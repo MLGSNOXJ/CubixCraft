@@ -20,9 +20,13 @@
     <div class="panel inventory-sheet">
       <header><h2 id="inventory-title">Инвентарь</h2><button id="inventory-close" type="button">Закрыть</button></header>
       <div class="craft">
-        <div><h3>Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
+        <div><h3 id="station-name">Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
         <span aria-hidden="true">→</span>
         <div><h3>Результат</h3><button id="craft-output" type="button" class="slot"></button></div>
+      </div>
+      <div id="furnace-status" hidden>
+        <progress id="furnace-progress" max="1" value="0" aria-label="Прогресс плавки"></progress>
+        <span id="furnace-state"></span>
       </div>
       <div id="inventory-feedback" role="status"></div>
       <h3>Рюкзак</h3><div id="storage-grid" class="slot-grid"></div>

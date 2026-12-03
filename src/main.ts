@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { COAL_ORE, IRON_ORE, FURNACE } from './block-ids';
+import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, emptySlots, items, readSlots, store, type Slots,
+  COAL, RAW_IRON, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -15,6 +17,14 @@ const EYE = 1.59;
 const MAX_HEALTH = 20;
 // Base breaking time in seconds, indexed by block ID.
 const breakTimes = [0, .6, .5, 3.6, .45, 1.2, .28, 0, .32, 0, .9, 1, 4.2];
+const pickaxeTier: Record<number, number> = { [WOODEN_PICKAXE]: 1, [STONE_PICKAXE]: 2, [IRON_PICKAXE]: 3 };
+const rock: Record<number, { drop: number; tier: number; time: number }> = {
+  3: { drop: COBBLESTONE, tier: 1, time: 3.6 },
+  [COBBLESTONE]: { drop: COBBLESTONE, tier: 1, time: 4.2 },
+  [COAL_ORE]: { drop: COAL, tier: 1, time: 4.2 },
+  [IRON_ORE]: { drop: RAW_IRON, tier: 2, time: 4.8 },
+  [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
+};
 
 interface Save {
   edits: Edit[];
@@ -24,6 +34,7 @@ interface Save {
   hand: Slots;
   health: number;
   drops?: SavedDrop[];
+  furnaces?: [string, Furnace][];
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -82,6 +93,7 @@ scene.fog = new THREE.Fog('#a5d6e5', 25, 43);
 const camera = new THREE.PerspectiveCamera(71, 1, .06, 110);
 camera.rotation.order = 'YXZ';
 const world = new World(scene, saved?.edits ?? []);
+const furnaces = new Furnaces(world, saved?.furnaces);
 const drops = new GroundItems(scene, world, saved?.drops);
 const spawn = new THREE.Vector3(.5, world.column(0, 0).height + 1.01, .5);
 let spawnDistance = Infinity;
@@ -152,7 +164,7 @@ renderBar();
 function save() {
   if (!dirty) return;
   const snapshot: Save = {
-    edits: world.serialize(), inventory, personal, bench, hand, health, drops: drops.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
+    edits: world.serialize(), inventory, personal, bench, hand, health, drops: drops.serialize(), furnaces: furnaces.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -298,9 +310,9 @@ function start() {
     }
     const block = world.get(...hit);
     const tool = inventory[selected]?.id;
-    const stone = block === 3 || block === COBBLESTONE;
-    const fast = stone && tool === WOODEN_PICKAXE;
-    const duration = fast ? 0.85 : breakTimes[block];
+    const mineral = rock[block];
+    const tier = pickaxeTier[tool ?? 0] ?? 0;
+    const duration = mineral ? mineral.time * ([1, .236, .17, .12][tier]) : breakTimes[block];
     if (!duration) {
       resetMining();
       return;
@@ -311,14 +323,18 @@ function start() {
     cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
-    const drop = stone ? (fast ? COBBLESTONE : 0) : block;
+    const drop = mineral ? (tier >= mineral.tier ? mineral.drop : 0) : block;
     world.set(...hit, 0);
     fragments.burst(hit, block);
-    if (drop) {
-      drops.spawn({ id: drop, count: 1 }, new THREE.Vector3(...hit).addScalar(.5),
-        new THREE.Vector3(0, 1.65, 0), .28);
+    const contents = block === FURNACE ? furnaces.remove(hit) : [];
+    const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : contents;
+    for (const stack of stacks) {
+      if (!stack) continue;
+      drops.spawn(stack, new THREE.Vector3(...hit).addScalar(.5),
+        new THREE.Vector3((Math.random() - .5) * 1.2, 1.65, (Math.random() - .5) * 1.2), .28);
     }
-    if (stone && !fast) showHint('Булыжник выпадает при добыче киркой.');
+    if (mineral && !drop) showHint(mineral.tier === 2 ? 'Для железной руды нужна каменная кирка или лучше.' :
+      'Этот блок даёт добычу при разрушении киркой.');
     renderBar();
     dirty = true;
     save();
@@ -370,9 +386,9 @@ function start() {
     if (!running) void captureMouse();
   }
 
-  function openInventory(size: 2 | 3) {
+  function openInventory(size: 2 | 3, furnace?: Furnace) {
     endMining();
-    panel.open(size);
+    panel.open(size, furnace);
     running = false;
     keys.clear();
     refreshView();
@@ -492,9 +508,15 @@ function start() {
     if (!aimed) return;
     const targetBlock = world.get(...aimed.hit);
     const stack = inventory[selected];
-    if (targetBlock === WORKBENCH && !event.shiftKey) {
-      openInventory(3);
-      return;
+    if (!event.shiftKey) {
+      if (targetBlock === WORKBENCH) {
+        openInventory(3);
+        return;
+      }
+      if (targetBlock === FURNACE) {
+        openInventory(2, furnaces.open(aimed.hit));
+        return;
+      }
     }
     const y = aimed.clear[1];
     if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
@@ -509,7 +531,8 @@ function start() {
 
   let previous = performance.now();
   renderer.setAnimationLoop(time => {
-    const delta = Math.min((time - previous) / 1000, .05);
+    const elapsed = (time - previous) / 1000;
+    const delta = Math.min(elapsed, .05);
     previous = time;
     if (running) {
       const steps = Math.ceil(delta / .01);
@@ -535,6 +558,8 @@ function start() {
       renderBar();
       save();
     }
+    if (!document.hidden && (running || panel.visible) && furnaces.tick(Math.min(elapsed, .25))) dirty = true;
+    panel.updateFurnace();
     fragments.update(delta);
     renderer.clear();
     renderer.render(scene, camera);
