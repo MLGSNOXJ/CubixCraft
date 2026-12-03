@@ -35,7 +35,7 @@ export class FluidFlow {
   private dirty = true;
   private center = '';
 
-  constructor(private read: ReadBlock, private bottom: number, private top: number) {}
+  constructor(private read: ReadBlock, private bottom: number, private top: number, private lavaDelay = .25) {}
 
   noteEdit(cell: Cell) {
     this.roots.set(cellKey(cell), cell);
@@ -95,7 +95,7 @@ export class FluidFlow {
     for (const [key, value] of best) {
       const previous = this.cells.get(key);
       if (previous?.id === value.id && previous.level === value.level && previous.falling === value.falling) continue;
-      const duration = value.steps * (value.id === WATER ? .09 : .25);
+      const duration = value.steps * (value.id === WATER ? .09 : this.lavaDelay);
       const old = pending.get(key);
       const remaining = old?.value?.id === value.id && old.value.steps === value.steps ?
         Math.max(0, old.at - clock) : duration;

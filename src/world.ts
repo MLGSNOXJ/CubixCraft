@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER } from './block-ids';
+import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH } from './block-ids';
 import { FluidFlow, liquid } from './fluids';
+import { depthsColumn, type Realm } from './depths';
 import { caveLake, surfaceLake, type Lake } from './lava-lakes';
 import { caveColumn } from './caves';
 import { TorchLight } from './torch-light';
@@ -26,7 +27,7 @@ export const blocks = [
   { name: 'Булыжник', color: '#687483' },
 ] as const;
 export type Edit = [number, number, number, number];
-type Column = { height: number; biome: string; top: number; tree: number; caves?: Uint8Array; surfaceLake?: Lake; caveLake?: Lake };
+type Column = { height: number; biome: string; top: number; tree: number; caves?: Uint8Array; surfaceLake?: Lake; caveLake?: Lake; roof?: number; growth?: number };
 
 function random(seed: number) {
   return () => {
@@ -44,7 +45,7 @@ function terrainHeight(x: number, z: number) {
 }
 const SEA = 8;
 const key = (x: number, z: number) => `${x},${z}`;
-export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH;
+export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH && id !== PORTAL;
 const directions = [
   { d: [1, 0, 0], shade: .82, corners: [[1,0,1],[1,0,0],[1,1,1],[1,1,0]] },
   { d: [-1, 0, 0], shade: .69, corners: [[0,0,0],[0,0,1],[0,1,0],[0,1,1]] },
@@ -60,12 +61,13 @@ export class World {
   private meshes = new Map<string, THREE.Mesh>();
   private torchLight = new TorchLight();
   private center = '';
-  private flow = new FluidFlow((x, y, z) => this.getBase(x, y, z), MIN_Y, MAX_Y);
+  private flow: FluidFlow;
   private fluidTime = 0;
   private fluidMeshes = new Set<string>();
   private pending: [number, number][] = [];
 
-  constructor(private scene: THREE.Scene, edits: Edit[]) {
+  constructor(private scene: THREE.Scene, edits: Edit[], readonly realm: Realm = 'overworld') {
+    this.flow = new FluidFlow((x, y, z) => this.getBase(x, y, z), MIN_Y, MAX_Y, realm === 'depths' ? .13 : .25);
     for (const [x, y, z, id] of edits) this.write(x, y, z, id);
   }
 
@@ -73,6 +75,11 @@ export class World {
     const k = key(x, z);
     const cached = this.columns.get(k);
     if (cached) return cached;
+    if (this.realm === 'depths') {
+      const result = depthsColumn(x, z);
+      this.columns.set(k, result);
+      return result;
+    }
     const climate = weather(x / 100, z / 100);
     const lake = surfaceLake(x, z, terrainHeight);
     const terrain = terrainHeight(x, z);
@@ -82,7 +89,8 @@ export class World {
     const mountain = height > 22;
     const biome = height < SEA - 1 ? 'Океан' : mountain ? 'Горы' :
       cold ? 'Снежные земли' : climate > .53 ? 'Пустыня' : forest ? 'Лес' : 'Равнины';
-    const top = lake ? 3 : biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
+    const shoreGravel = height >= SEA - 1 && height <= SEA + 3 && details((x + 29) / 8, (z - 45) / 8) > .15;
+    const top = lake ? 3 : shoreGravel ? GRAVEL : biome === 'Океан' || biome === 'Пустыня' || height <= SEA ? 4 :
       cold || height > 30 ? 8 : mountain ? 3 : 1;
     const tree = (top === 1 || top === 8) && height > SEA + 1 &&
       details(x * .74, z * .74) > (forest ? .79 : .90) ? 4 : 0;
@@ -102,6 +110,14 @@ export class World {
     if (changed !== undefined) return changed;
     const c = this.column(x, z);
     if (y === MIN_Y) return 9;
+    if (this.realm === 'depths') {
+      if (y === MAX_Y) return 9;
+      if (y >= c.roof!) return y === c.roof ? c.top : ASH;
+      if (y <= c.height) return y >= c.height - 2 ? c.top : ASH;
+      if (y <= 1) return LAVA;
+      if (y <= c.height + (c.growth ?? 0)) return c.top;
+      return 0;
+    }
     const shelf = c.surfaceLake;
     if (shelf?.interior && y > shelf.floor && y <= shelf.level) return LAVA;
     if (shelf && y === c.height) return 3;
@@ -116,7 +132,7 @@ export class World {
     }
     if (y === c.height) return c.top;
     if (y < c.height) {
-      if (y >= c.height - 3) return c.top === 4 ? 4 : 2;
+      if (y >= c.height - 3) return c.top === 4 || c.top === GRAVEL ? c.top : 2;
       if (y < 6 && y > MIN_Y + 1) {
         const veinX = x >> 2;
         const veinY = y >> 2;
@@ -156,6 +172,10 @@ export class World {
     column.set(y, id);
     this.torchLight.updateBlock(x, y, z, id === TORCH);
     this.flow.noteEdit([x, y, z]);
+  }
+
+  hasEdit(x: number, y: number, z: number) {
+    return this.edits.get(key(x, z))?.has(y) ?? false;
   }
 
   set(x: number, y: number, z: number, id: number) {
@@ -267,6 +287,7 @@ export class World {
     const colors: number[] = [];
     const indices: number[] = [];
     const waterIndices: number[] = [];
+    const portalIndices: number[] = [];
     const uvs: number[] = [];
     const ambient: number[] = [];
     const startX = cx * SIZE;
@@ -277,16 +298,18 @@ export class World {
         const z = startZ + lz;
         const c = this.column(x, z);
         const edited = this.edits.get(key(x, z));
-        let ceiling = Math.max(SEA, c.height + 8, this.flow.height(x, z), c.surfaceLake?.level ?? MIN_Y);
+        let ceiling = Math.max(SEA, c.height + 8, this.flow.height(x, z), c.surfaceLake?.level ?? MIN_Y, (c.roof ?? MIN_Y) + 10);
         for (const y of edited?.keys() ?? []) ceiling = Math.max(ceiling, y);
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
           const isLiquid = liquid(id);
+          const portalAlongX = id === PORTAL && (this.get(x - 1, y, z) === PORTAL ||
+            this.get(x + 1, y, z) === PORTAL);
           const surfaceY = isLiquid ? this.liquidSurface(x, y, z, id) : 1;
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
-            if (id !== TORCH && solid(adjacent)) continue;
+            if (id === PORTAL ? (portalAlongX ? dz !== 1 : dx !== 1) : id !== TORCH && solid(adjacent)) continue;
             let faceBase = 0;
             if (isLiquid && adjacent === id) {
               if (dy !== 0) continue;
@@ -297,16 +320,18 @@ export class World {
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
             const cover = this.column(x + dx, z + dz).height - y - dy;
-            const sky = id === TORCH || id === LAVA ? 1 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
+            const sky = id === TORCH || id === LAVA || id === PORTAL ? 1 :
+              this.realm === 'depths' ? .46 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
-              if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
+              if (id === PORTAL) positions.push(lx + (portalAlongX ? vx : .5), y + vy, lz + (portalAlongX ? .5 : vz));
+              else if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
               else positions.push(lx + vx, y + faceBase + vy * (surfaceY - faceBase), lz + vz);
               ambient.push(sky);
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
             });
-            const faceIndices = id === WATER ? waterIndices : indices;
+            const faceIndices = id === WATER ? waterIndices : id === PORTAL ? portalIndices : indices;
             faceIndices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
           }
         }
@@ -317,10 +342,11 @@ export class World {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setAttribute('caveLight', new THREE.Float32BufferAttribute(ambient, 1));
-    geometry.setIndex(indices.concat(waterIndices));
+    geometry.setIndex(indices.concat(waterIndices, portalIndices));
     if (indices.length) geometry.addGroup(0, indices.length, 0);
     if (waterIndices.length) geometry.addGroup(indices.length, waterIndices.length, 1);
-    const mesh = new THREE.Mesh(geometry, [this.torchLight.material, this.torchLight.waterMaterial]);
+    if (portalIndices.length) geometry.addGroup(indices.length + waterIndices.length, portalIndices.length, 2);
+    const mesh = new THREE.Mesh(geometry, [this.torchLight.material, this.torchLight.waterMaterial, this.torchLight.portalMaterial]);
     mesh.position.set(startX, 0, startZ);
     const k = key(cx, cz);
     this.remove(k);

@@ -15,6 +15,12 @@ export class TorchLight {
     opacity: .53, depthWrite: false, side: THREE.DoubleSide,
   });
 
+  private portalTime = { value: 0 };
+  readonly portalMaterial = new THREE.MeshBasicMaterial({
+    vertexColors: true, map: blockAtlas, transparent: true,
+    opacity: .8, depthWrite: false, side: THREE.DoubleSide,
+  });
+
   constructor() {
     this.material.onBeforeCompile = this.waterMaterial.onBeforeCompile = shader => {
       shader.uniforms.torchLights = { value: this.lights };
@@ -36,6 +42,16 @@ export class TorchLight {
         vColor.rgb *= brightness;
       `);
     };
+    this.portalMaterial.onBeforeCompile = (shader, renderer) => {
+      this.material.onBeforeCompile(shader, renderer);
+      shader.uniforms.portalTime = this.portalTime;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>',
+        '#include <common>\nuniform float portalTime;').replace('#include <color_fragment>', `
+          #include <color_fragment>
+          diffuseColor.a *= 0.81 + 0.16 * sin(vMapUv.y * 155.0 + vMapUv.x * 91.0 + portalTime * 2.4);
+        `);
+    };
+
   }
 
   updateBlock(x: number, y: number, z: number, torch: boolean) {
@@ -46,6 +62,7 @@ export class TorchLight {
   }
 
   updatePlayer({ x, y, z }: THREE.Vector3) {
+    this.portalTime.value = performance.now() / 1000;
     const cell = `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
     if (cell === this.lastCell) return;
     this.lastCell = cell;

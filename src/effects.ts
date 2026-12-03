@@ -30,6 +30,8 @@ export class BlockCracks {
     scene.add(this.mesh);
   }
 
+  attach(scene: THREE.Scene) { scene.add(this.mesh); }
+
   hide() { this.mesh.visible = false; }
 
   show(hit: [number, number, number], progress: number) {
@@ -65,6 +67,12 @@ export class BlockFragments {
   private fragments: Fragment[] = [];
 
   constructor(private scene: THREE.Scene) {}
+
+  attach(scene: THREE.Scene) {
+    for (const fragment of this.fragments) fragment.mesh.removeFromParent();
+    this.fragments = [];
+    this.scene = scene;
+  }
 
   burst(hit: [number, number, number], id: number) {
     for (let i = 0; i < 10; i++) {

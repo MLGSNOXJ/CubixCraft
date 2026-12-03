@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
+import type { Realm } from './depths';
+import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -26,19 +28,30 @@ const rock: Record<number, { drop: number; tier: number; time: number }> = {
   [IRON_ORE]: { drop: RAW_IRON, tier: 2, time: 4.8 },
   [DIAMOND_ORE]: { drop: DIAMOND, tier: 3, time: 5.2 },
   [OBSIDIAN]: { drop: OBSIDIAN, tier: 4, time: 34 },
+  [ASH]: { drop: ASH, tier: 1, time: 2 },
+  [EMBER]: { drop: EMBER, tier: 1, time: 1.8 },
+  [SPORE]: { drop: SPORE, tier: 1, time: 1.8 },
+  [DUNE]: { drop: DUNE, tier: 0, time: .55 },
+  [BASALT]: { drop: BASALT, tier: 1, time: 4.1 },
   [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
 };
 
-interface Save {
+interface RealmSave {
   edits: Edit[];
+  drops?: SavedDrop[];
+  furnaces?: [string, Furnace][];
+}
+
+interface Save extends RealmSave {
+  realm?: Realm;
+  depths?: RealmSave;
+  links?: [string, Gate][];
   inventory: Slots;
   personal: Slots;
   bench: Slots;
   hand: Slots;
   health: number;
   deathCause?: 'lava' | 'fall';
-  drops?: SavedDrop[];
-  furnaces?: [string, Furnace][];
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -91,25 +104,42 @@ const hotbar = document.querySelector<HTMLElement>('#bar')!;
 const selectedName = document.querySelector<HTMLElement>('#selected')!;
 const keys = new Set<string>();
 const saved = readSave();
-const scene = new THREE.Scene();
 const sky = new THREE.Color('#a5d6e5');
 const deepWater = new THREE.Color('#276078');
+const ashSky = new THREE.Color('#392330');
 const fog = new THREE.Fog(sky, 25, 43);
-scene.background = sky;
-scene.fog = fog;
 const camera = new THREE.PerspectiveCamera(71, 1, .06, 110);
 camera.rotation.order = 'YXZ';
-const world = new World(scene, saved?.edits ?? []);
-const furnaces = new Furnaces(world, saved?.furnaces);
-const drops = new GroundItems(scene, world, saved?.drops);
-const spawn = new THREE.Vector3(.5, world.column(0, 0).height + 1.01, .5);
+
+function loadRealm(realm: Realm, data?: RealmSave) {
+  const scene = new THREE.Scene();
+  scene.background = realm === 'depths' ? ashSky : sky;
+  scene.fog = fog;
+  const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm);
+  return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops: new GroundItems(scene, world, data?.drops) };
+}
+
+const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('depths', saved?.depths) };
+let realm: Realm = saved?.realm === 'depths' ? 'depths' : 'overworld';
+let { scene, world, furnaces, drops } = realms[realm];
+const surfaceWorld = realms.overworld.world;
+const gateLinks = new Map<string, Gate>();
+if (Array.isArray(saved?.links)) {
+  for (const entry of saved.links) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+    const gate = entry[1];
+    if ((gate?.axis === 'x' || gate?.axis === 'z') && gate.base?.length === 3 &&
+        gate.base.every(Number.isSafeInteger)) gateLinks.set(entry[0], gate);
+  }
+}
+const spawn = new THREE.Vector3(.5, surfaceWorld.column(0, 0).height + 1.01, .5);
 let spawnDistance = Infinity;
 for (let dz = -6; dz <= 6; dz++) {
   for (let dx = -6; dx <= 6; dx++) {
-    const { height } = world.column(dx, dz);
+    const { height } = surfaceWorld.column(dx, dz);
     const distance = dx * dx + dz * dz;
     if (height <= 8 || distance >= spawnDistance) continue;
-    if (world.get(dx, height + 1, dz) || world.get(dx, height + 2, dz)) continue;
+    if (surfaceWorld.get(dx, height + 1, dz) || surfaceWorld.get(dx, height + 2, dz)) continue;
     spawn.set(dx + .5, height + 1.01, dz + .5);
     spawnDistance = distance;
   }
@@ -172,8 +202,12 @@ renderBar();
 
 function save() {
   if (!dirty) return;
+  const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
+    edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(),
+  });
   const snapshot: Save = {
-    edits: world.serialize(), inventory, personal, bench, hand, health, deathCause, drops: drops.serialize(), furnaces: furnaces.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
+    ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), realm, links: [...gateLinks],
+    inventory, personal, bench, hand, health, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -189,7 +223,6 @@ document.addEventListener('visibilitychange', () => {
 });
 window.setInterval(save, 2500);
 
-type Cell = [number, number, number];
 const direction = new THREE.Vector3();
 function target(includeLiquids = false): { hit: Cell; clear: Cell } | undefined {
   camera.getWorldDirection(direction);
@@ -309,6 +342,79 @@ function start() {
   const view = document.querySelector<HTMLElement>('#view')!;
   view.append(canvas);
   let underwater = false;
+  let portalCharge = 0;
+  let portalLatch = true;
+  const portalMeter = document.querySelector<HTMLProgressElement>('#portal-meter')!;
+
+  function changeRealm(destination: Realm) {
+    realm = destination;
+    ({ scene, world, furnaces, drops } = realms[realm]);
+    scene.add(outline);
+    cracks.attach(scene);
+    fragments.attach(scene);
+    underwater = false;
+    view.classList.remove('underwater');
+    const deep = realm === 'depths';
+    scene.background = deep ? ashSky : sky;
+    fog.color.copy(deep ? ashSky : sky);
+    fog.near = deep ? 11 : 25;
+    fog.far = deep ? 35 : 43;
+  }
+  changeRealm(realm);
+
+  function enterGate(gate: Gate) {
+    const destination = realm === 'overworld' ? 'depths' : 'overworld';
+    const target = realms[destination].world;
+    const key = `${realm}:${gateKey(gate)}`;
+    const ratio = realm === 'overworld' ? 1 / 8 : 8;
+    const linked = gateLinks.get(key);
+    const counterpart = linked && activeGate(target, linked) ? linked :
+      createArrivalGate(target, Math.floor(gate.base[0] * ratio), Math.floor(gate.base[2] * ratio), gate.axis);
+    if (!counterpart) {
+      showHint('На другой стороне нет места для портала.');
+      return;
+    }
+    gateLinks.set(key, counterpart);
+    gateLinks.set(`${destination}:${gateKey(counterpart)}`, gate);
+    changeRealm(destination);
+    const [x, y, z] = arrival(counterpart);
+    const outsideSafe = !solid(world.get(x, y, z)) && !liquid(world.get(x, y, z)) &&
+      !solid(world.get(x, y + 1, z)) && solid(world.get(x, y - 1, z));
+    if (outsideSafe) player.set(x + .5, y + .02, z + .5);
+    else {
+      const [bx, by, bz] = counterpart.base;
+      player.set(bx + (counterpart.axis === 'x' ? 1.5 : .5), by + 1.02,
+        bz + (counterpart.axis === 'z' ? 1.5 : .5));
+    }
+    speedY = 0;
+    fallPeak = player.y;
+    grounded = false;
+    lavaCooldown = 0;
+    keys.clear();
+    endMining();
+    showHint(realm === 'depths' ? 'Пепельные глубины' : 'Обычный мир');
+    dirty = true;
+    save();
+  }
+
+  function tickPortal(delta: number) {
+    const cell: Cell = [Math.floor(player.x), Math.floor(player.y + .2), Math.floor(player.z)];
+    if (world.getBase(...cell) !== PORTAL) {
+      portalCharge = 0;
+      portalLatch = false;
+      portalMeter.hidden = true;
+      return;
+    }
+    if (portalLatch) return;
+    portalCharge += delta;
+    portalMeter.hidden = false;
+    portalMeter.value = portalCharge;
+    if (portalCharge < portalMeter.max) return;
+    const gate = gateAt(world, cell);
+    portalLatch = true;
+    portalMeter.hidden = true;
+    if (gate) enterGate(gate);
+  }
 
   function updateWaterView() {
     const submerged = world.underwater(camera.position);
@@ -353,7 +459,8 @@ function start() {
     const tool = inventory[selected]?.id;
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
-    const duration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] : block === TORCH ? .16 : breakTimes[block];
+    const duration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
+      block === GRAVEL ? .65 : block === TORCH ? .16 : breakTimes[block];
     if (!duration) {
       resetMining();
       return;
@@ -364,8 +471,10 @@ function start() {
     cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
-    const drop = mineral ? (tier >= mineral.tier ? mineral.drop : 0) : block;
-    world.set(...hit, 0);
+    const drop = mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
+      block === GRAVEL && Math.random() < .28 ? FLINT : block;
+    const portalEdits = block === OBSIDIAN ? portalsBrokenBy(world, hit) : [];
+    world.setMany([[...hit, 0], ...portalEdits]);
     fragments.burst(hit, block);
     const contents = block === FURNACE ? furnaces.remove(hit) : [];
     const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : [...contents];
@@ -448,6 +557,7 @@ function start() {
 
   play.addEventListener('click', () => {
     if (!health) {
+      if (realm === 'depths') changeRealm('overworld');
       const x = Math.floor(spawn.x);
       const z = Math.floor(spawn.z);
       let surface = MAX_Y;
@@ -568,6 +678,15 @@ function start() {
     } else {
       const [, y] = aimed.clear;
       if (y <= MIN_Y || y > MAX_Y || world.getBase(...aimed.clear) !== 0) return;
+      if (stack.id === WATER_BUCKET && realm === 'depths') {
+        inventory[selected] = { id: BUCKET, count: 1 };
+        showHint('Вода испаряется в Пепельных глубинах.');
+        firstPerson.hit();
+        renderBar();
+        dirty = true;
+        save();
+        return;
+      }
       const edits = pouredBlocks(world, aimed.clear, stack.id === WATER_BUCKET ? WATER : LAVA);
       if (edits.some(([x, by, z, id]) => id === OBSIDIAN && overlaps(x, by, z))) {
         showHint('Отойди от места, где образуется обсидиан.');
@@ -609,6 +728,17 @@ function start() {
         return;
       }
     }
+    if (stack?.id === FIRESTARTER) {
+      if (igniteGate(world, aimed.hit)) {
+        firstPerson.hit();
+        showHint('Портал открыт. Встань внутрь, чтобы перейти.');
+        dirty = true;
+        save();
+      } else {
+        showHint('Для огнива нужна целая обсидиановая рамка 4×5 с пустым проёмом.');
+      }
+      return;
+    }
     if (stack && isBucket(stack.id)) {
       useBucket(stack, aimed);
       return;
@@ -618,7 +748,7 @@ function start() {
         overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
     const [x, , z] = aimed.clear;
     const occupied = world.get(...aimed.clear);
-    if (occupied === TORCH) return;
+    if (occupied === TORCH || occupied === PORTAL) return;
     if (stack.id === TORCH && (occupied || !solid(world.get(x, y - 1, z)))) {
       showHint('Факел устанавливается на верхнюю грань твёрдого блока.');
       return;
@@ -640,6 +770,7 @@ function start() {
       const steps = Math.ceil(delta / .01);
       for (let i = 0; i < steps && health; i++) simulate(delta / steps);
       if (!health) showDeath();
+      else tickPortal(delta);
     }
     if (running && world.advanceFluids(player, Math.min(elapsed, .25), cell => !overlaps(...cell))) {
       dirty = true;
@@ -656,7 +787,7 @@ function start() {
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);
     const x = Math.floor(player.x);
     const z = Math.floor(player.z);
-    const label = `${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
+    const label = `${realm === 'depths' ? 'Глубины · ' : ''}${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
     if (status.textContent !== label) status.textContent = label;
     if (gameplayHint.textContent && time > hintUntil) gameplayHint.textContent = '';
     const { changed, pickedUp } = drops.tick(player, inventory, delta, running, time / 1000);

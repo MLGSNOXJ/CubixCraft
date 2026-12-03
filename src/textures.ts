@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -50,9 +50,16 @@ const palettes: Record<number, string[]> = {
   16: stone, 17: stone, 18: stone, 19: stone, 20: stone, 21: wood,
   22: ['#ed6427', '#b04431', '#ffad44', '#ffe07d'],
   23: ['#332247', '#4c4165', '#221c36', '#655278'],
+  24: ['#827b76', '#a2978d', '#655d5d', '#b6ada2'],
+  25: ['#6740a2', '#9d64df', '#c188f1', '#744ebe'],
+  26: ['#72474c', '#9b5b59', '#523b47', '#845157'],
+  27: ['#b6554e', '#e08261', '#843c49', '#ff9b72'],
+  28: ['#3b696c', '#57938c', '#304952', '#80ac9c'],
+  29: ['#9f745d', '#c69774', '#745866', '#b98a73'],
+  30: ['#424251', '#5b5768', '#30323e', '#6f687a'],
 };
 
-for (let index = 1; index < 24; index++) {
+for (let index = 1; index < 31; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
   if (index === 5 || index === 11) {
@@ -99,6 +106,15 @@ for (let index = 1; index < 24; index++) {
     pixels(tile, [[0, 0, 16, 5, '#e58a47'], [1, 0, 13, 3, '#ffe280'],
       [4, 0, 8, 2, '#fff5a9'], [1, 5, 14, 2, '#6d4937']]);
   }
+  if (index === 25) {
+    for (let i = 0; i < 16; i++) {
+      const x = (i * 3) % 16;
+      pixels(tile, [[x, i, 3, 1, '#e7a9fa'], [(x + 7) % 16, i, 2, 1, '#593eaa']]);
+    }
+  }
+  if (index === 30) {
+    for (const x of [3, 8, 13]) pixels(tile, [[x, 0, 1, 16, '#363542']]);
+  }
   tiles[index] = tile.canvas.toDataURL();
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
 }
@@ -110,6 +126,13 @@ blockAtlas.minFilter = THREE.NearestFilter;
 blockAtlas.generateMipmaps = false;
 
 export function faceTile(id: number, vertical: number) {
+  if (id === GRAVEL) return 24;
+  if (id === PORTAL) return 25;
+  if (id === ASH) return 26;
+  if (id === EMBER) return 27;
+  if (id === SPORE) return 28;
+  if (id === DUNE) return 29;
+  if (id === BASALT) return 30;
   if (id === DIAMOND_ORE) return 20;
   if (id === TORCH) return 21;
   if (id === LAVA) return 22;
@@ -178,6 +201,15 @@ for (const id of [29, 30, 31]) {
     [3, 3, 1, 2, '#8996a1'], [12, 3, 1, 2, '#8996a1']]);
   itemIcons[id] = bucket.canvas.toDataURL();
 }
+
+const flint = canvas(TILE, TILE);
+pixels(flint, [[4, 5, 8, 7, '#4d5364'], [6, 3, 5, 6, '#717b91'], [3, 8, 6, 5, '#313744'],
+  [5, 6, 2, 3, '#9ba6af']]);
+itemIcons[33] = flint.canvas.toDataURL();
+const spark = canvas(TILE, TILE);
+pixels(spark, [[3, 3, 10, 2, '#c6d0d5'], [3, 5, 2, 7, '#8999a4'], [5, 11, 6, 2, '#697a88'],
+  [10, 6, 3, 5, '#596472'], [12, 4, 2, 2, '#ffb65c'], [14, 2, 1, 2, '#ffe090']]);
+itemIcons[34] = spark.canvas.toDataURL();
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -17,6 +17,8 @@ export const DIAMOND_PICKAXE = 25;
 export const BUCKET = 29;
 export const WATER_BUCKET = 30;
 export const LAVA_BUCKET = 31;
+export const FLINT = 33;
+export const FIRESTARTER = 34;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
@@ -39,6 +41,15 @@ export const items = [
   { name: 'Ведро', color: '#aeb9c4', limit: 16, placeable: false },
   { name: 'Ведро воды', color: '#69a9cf', limit: 1, placeable: false },
   { name: 'Ведро лавы', color: '#ed7131', limit: 1, placeable: false },
+  { name: 'Гравий', color: '#8f8781', limit: 64, placeable: true },
+  { name: 'Кремень', color: '#4d5364', limit: 64, placeable: false },
+  { name: 'Огниво', color: '#aeb8bf', limit: 1, placeable: false },
+  { name: 'Портал', color: '#ac74e9', limit: 1, placeable: false },
+  { name: 'Пепельный камень', color: '#795051', limit: 64, placeable: true },
+  { name: 'Жароцвет', color: '#b95d50', limit: 64, placeable: true },
+  { name: 'Сумрачный нарост', color: '#477774', limit: 64, placeable: true },
+  { name: 'Пепельный песок', color: '#a87f65', limit: 64, placeable: true },
+  { name: 'Базальт', color: '#454354', limit: 64, placeable: true },
 ];
 
 export type Stack = { id: number; count: number };
@@ -84,6 +95,7 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shapeless: [IRON_INGOT, FLINT], result: { id: FIRESTARTER, count: 1 } },
   { shaped: [[IRON_INGOT, 0, IRON_INGOT], [0, IRON_INGOT, 0]], result: { id: BUCKET, count: 1 } },
   { shaped: [[COAL], [STICK]], result: { id: TORCH, count: 4 } },
   { shapeless: [LOG], result: { id: PLANKS, count: 4 } },
