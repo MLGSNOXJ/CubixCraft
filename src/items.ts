@@ -9,8 +9,8 @@ export const WOODEN_PICKAXE = 14;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
-  { name: 'Палочка', color: '#bd8b55', limit: 64, placeable: false, symbol: '╱' },
-  { name: 'Деревянная кирка', color: '#dca46b', limit: 1, placeable: false, symbol: '⛏' },
+  { name: 'Палочка', color: '#bd8b55', limit: 64, placeable: false },
+  { name: 'Деревянная кирка', color: '#dca46b', limit: 1, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };

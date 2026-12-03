@@ -10,12 +10,17 @@ const SAVE_KEY = 'cuberealms-world-v1';
 const WIDTH = .29;
 const HEIGHT = 1.75;
 const EYE = 1.59;
+const MAX_HEALTH = 20;
+// Base breaking time in seconds, indexed by block ID.
+const breakTimes = [0, .6, .5, 3.6, .45, 1.2, .28, 0, .32, 0, .9, 1, 4.2];
 
 interface Save {
   edits: Edit[];
   inventory: Slots;
   personal: Slots;
   bench: Slots;
+  hand: Slots;
+  health: number;
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -33,7 +38,9 @@ function readSave(): Save | undefined {
     const inventory = readSlots(save.inventory, 36);
     if (inventory) {
       return { ...save, inventory, personal: readSlots(save.personal, 4) ?? emptySlots(4),
-        bench: readSlots(save.bench, 9) ?? emptySlots(9) };
+        bench: readSlots(save.bench, 9) ?? emptySlots(9),
+        hand: readSlots(save.hand, 1) ?? emptySlots(1),
+        health: Number.isInteger(save.health) ? THREE.MathUtils.clamp(save.health, 0, MAX_HEALTH) : MAX_HEALTH };
     }
     if (save.bar?.length !== 9 || !Array.isArray(save.counts)) return;
     const migrated = emptySlots(36);
@@ -50,7 +57,7 @@ function readSave(): Save | undefined {
       }
     });
     return { position: save.position, rotation: save.rotation, selected: save.selected, edits: save.edits,
-      inventory: migrated, personal: emptySlots(4), bench: emptySlots(9) };
+      inventory: migrated, personal: emptySlots(4), bench: emptySlots(9), hand: emptySlots(1), health: MAX_HEALTH };
   } catch {
     // The game can still run when browser storage is unavailable.
   }
@@ -58,6 +65,7 @@ function readSave(): Save | undefined {
 
 const menu = document.querySelector<HTMLElement>('#menu')!;
 const play = document.querySelector<HTMLButtonElement>('#play')!;
+const description = document.querySelector<HTMLElement>('#menu-description')!;
 const notice = document.querySelector<HTMLElement>('#notice')!;
 const hud = document.querySelector<HTMLElement>('#hud')!;
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -88,10 +96,23 @@ let yaw = saved?.rotation[0] ?? -.55;
 let pitch = saved?.rotation[1] ?? -.12;
 let speedY = 0;
 let grounded = false;
+let fallPeak = player.y;
+let health = saved?.health ?? MAX_HEALTH;
 let selected = saved?.selected ?? 0;
 const inventory = saved?.inventory ?? emptySlots(36);
 const personal = saved?.personal ?? emptySlots(4);
 const bench = saved?.bench ?? emptySlots(9);
+const hand = saved?.hand ?? emptySlots(1);
+const mineProgress = document.querySelector<HTMLProgressElement>('#mining-progress')!;
+const healthMeter = document.querySelector<HTMLElement>('#health')!;
+const healthFill = document.querySelector<HTMLElement>('#health-fill')!;
+const healthLabel = document.querySelector<HTMLElement>('#health-label')!;
+function renderHealth() {
+  healthMeter.setAttribute('aria-valuenow', String(health));
+  healthFill.style.width = `${100 * health / MAX_HEALTH}%`;
+  healthLabel.textContent = `${health} / ${MAX_HEALTH} ОЗ`;
+}
+renderHealth();
 const gameplayHint = document.querySelector<HTMLElement>('#gameplay-hint')!;
 let hintUntil = 0;
 function showHint(message: string) {
@@ -128,7 +149,7 @@ renderBar();
 function save() {
   if (!dirty) return;
   const snapshot: Save = {
-    edits: world.serialize(), inventory, personal, bench, position: player.toArray(), rotation: [yaw, pitch], selected,
+    edits: world.serialize(), inventory, personal, bench, hand, health, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -217,6 +238,20 @@ function simulate(dt: number) {
   const y = player.y;
   const moved = move('y', speedY * dt);
   grounded = !moved && speedY < 0;
+  if (inWater) {
+    fallPeak = player.y;
+  } else if (grounded) {
+    const damage = Math.max(0, Math.ceil(fallPeak - player.y - 3.05));
+    if (damage) {
+      health = Math.max(0, health - damage);
+      renderHealth();
+      dirty = true;
+      save();
+    }
+    fallPeak = player.y;
+  } else {
+    fallPeak = Math.max(fallPeak, player.y);
+  }
   if (!moved) speedY = 0;
   if (Math.abs(player.y - y) > 1e-5) dirty = true;
 }
@@ -235,6 +270,65 @@ function start() {
   window.addEventListener('resize', resize);
 
   let running = false;
+  let miningHeld = false;
+  let mining: { key: string; seconds: number } | undefined;
+
+  function resetMining() {
+    mining = undefined;
+    mineProgress.hidden = true;
+    mineProgress.value = 0;
+  }
+
+  function endMining() {
+    miningHeld = false;
+    resetMining();
+  }
+
+  function tickMining(hit: Cell | undefined, delta: number) {
+    if (!miningHeld || !hit || hit[1] <= MIN_Y) {
+      resetMining();
+      return;
+    }
+    const block = world.get(...hit);
+    const tool = inventory[selected]?.id;
+    const stone = block === 3 || block === COBBLESTONE;
+    const fast = stone && tool === WOODEN_PICKAXE;
+    const duration = fast ? 0.85 : breakTimes[block];
+    if (!duration) {
+      resetMining();
+      return;
+    }
+    const key = `${hit.join(',')}/${block}/${selected}/${tool}`;
+    if (mining?.key !== key) mining = { key, seconds: 0 };
+    mining.seconds += delta;
+    mineProgress.hidden = false;
+    mineProgress.value = Math.min(1, mining.seconds / duration);
+    if (mining.seconds < duration) return;
+
+    const drop = stone ? (fast ? COBBLESTONE : 0) : block;
+    if (drop && !store({ id: drop, count: 1 }, inventory)) {
+      showHint('В инвентаре нет места.');
+      endMining();
+      return;
+    }
+    world.set(...hit, 0);
+    if (stone && !fast) showHint('Булыжник выпадает при добыче киркой.');
+    renderBar();
+    dirty = true;
+    save();
+    resetMining();
+  }
+
+  function showDeath() {
+    running = false;
+    keys.clear();
+    endMining();
+    description.textContent = 'Ты погиб от падения. Можно вернуться в мир.';
+    play.textContent = 'Возродиться';
+    refreshView();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+  }
+
   function refreshView() {
     menu.hidden = running || panel.visible;
     hud.hidden = !running || panel.visible;
@@ -249,7 +343,7 @@ function start() {
     }
   }
 
-  const panel = new InventoryPanel(inventory, personal, bench, () => {
+  const panel = new InventoryPanel(inventory, personal, bench, hand, () => {
     renderBar();
     dirty = true;
     save();
@@ -271,6 +365,7 @@ function start() {
   }
 
   function openInventory(size: 2 | 3) {
+    endMining();
     panel.open(size);
     running = false;
     keys.clear();
@@ -278,18 +373,39 @@ function start() {
     document.exitPointerLock();
   }
 
-  play.addEventListener('click', captureMouse);
+  play.addEventListener('click', () => {
+    if (!health) {
+      const x = Math.floor(spawn.x);
+      const z = Math.floor(spawn.z);
+      let surface = MAX_Y;
+      while (surface > MIN_Y && !solid(world.get(x, surface, z))) surface--;
+      player.set(spawn.x, surface + 1.01, spawn.z);
+      fallPeak = player.y;
+      speedY = 0;
+      grounded = false;
+      health = MAX_HEALTH;
+      renderHealth();
+      description.textContent = 'Исследуй мир, добывай блоки и строй.';
+      play.textContent = 'Продолжить';
+      dirty = true;
+      save();
+    }
+    void captureMouse();
+  });
+  if (!health) showDeath();
   document.addEventListener('pointerlockchange', () => {
     running = document.pointerLockElement === canvas && !panel.visible;
     refreshView();
     if (!running) {
       keys.clear();
-      play.textContent = 'Продолжить';
+      endMining();
+      if (health) play.textContent = 'Продолжить';
       save();
     }
   });
   window.addEventListener('blur', () => {
     keys.clear();
+    endMining();
     if (running) document.exitPointerLock();
     save();
   });
@@ -303,6 +419,7 @@ function start() {
 
   function select(index: number) {
     selected = index;
+    resetMining();
     dirty = true;
     renderBar();
   }
@@ -330,35 +447,29 @@ function start() {
     select((selected + Math.sign(event.deltaY) + 9) % 9);
   }, { passive: false });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
+  window.addEventListener('mouseup', event => {
+    if (event.button === 0) endMining();
+  });
   document.addEventListener('mousedown', event => {
     if (!running) return;
+    if (event.button === 0) {
+      miningHeld = true;
+      return;
+    }
+    if (event.button !== 2) return;
     const aimed = target();
     if (!aimed) return;
     const targetBlock = world.get(...aimed.hit);
     const stack = inventory[selected];
-    if (event.button === 0) {
-      if (aimed.hit[1] <= MIN_Y) return;
-      if (targetBlock === 3 && stack?.id !== WOODEN_PICKAXE) {
-        showHint('Для добычи камня выбери деревянную кирку.');
-        return;
-      }
-      const drop = targetBlock === 3 ? COBBLESTONE : targetBlock;
-      if (!store({ id: drop, count: 1 }, inventory)) {
-        showHint('В инвентаре нет места.');
-        return;
-      }
-      world.set(...aimed.hit, 0);
-    } else if (event.button === 2) {
-      if (targetBlock === WORKBENCH && !event.shiftKey) {
-        openInventory(3);
-        return;
-      }
-      const y = aimed.clear[1];
-      if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
-          overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
-      world.set(...aimed.clear, stack.id);
-      if (--stack.count === 0) inventory[selected] = null;
-    } else return;
+    if (targetBlock === WORKBENCH && !event.shiftKey) {
+      openInventory(3);
+      return;
+    }
+    const y = aimed.clear[1];
+    if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
+        overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
+    world.set(...aimed.clear, stack.id);
+    if (--stack.count === 0) inventory[selected] = null;
     renderBar();
     dirty = true;
     save();
@@ -370,13 +481,15 @@ function start() {
     previous = time;
     if (running) {
       const steps = Math.ceil(delta / .01);
-      for (let i = 0; i < steps; i++) simulate(delta / steps);
+      for (let i = 0; i < steps && health; i++) simulate(delta / steps);
+      if (!health) showDeath();
     }
     world.stream(player.x, player.z);
     camera.position.copy(player);
     camera.position.y += EYE;
     camera.rotation.set(pitch, yaw, 0);
     const aimed = running ? target() : undefined;
+    if (running) tickMining(aimed?.hit, delta);
     outline.visible = Boolean(aimed);
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);
     const x = Math.floor(player.x);

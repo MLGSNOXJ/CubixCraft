@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { blockAtlas, faceTile, tileUV } from './textures';
 
 export const SIZE = 16;
 export const MIN_Y = -12;
@@ -48,7 +49,7 @@ export class World {
   private columns = new Map<string, Column>();
   private edits = new Map<string, Map<number, number>>();
   private meshes = new Map<string, THREE.Mesh>();
-  private material = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private material = new THREE.MeshBasicMaterial({ vertexColors: true, map: blockAtlas });
   private center = '';
   private pending: [number, number][] = [];
 
@@ -167,7 +168,7 @@ export class World {
     const positions: number[] = [];
     const colors: number[] = [];
     const indices: number[] = [];
-    const tint = new THREE.Color();
+    const uvs: number[] = [];
     const startX = cx * SIZE;
     const startZ = cz * SIZE;
     for (let lz = 0; lz < SIZE; lz++) {
@@ -181,18 +182,18 @@ export class World {
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
-          const block = blocks[id] as { color: string; side?: string; top?: string };
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
             if (solid(adjacent) || (id === 7 && adjacent === 7)) continue;
             const variation = ((Math.imul(x, 5479) ^ Math.imul(y, 313) ^ Math.imul(z, 7919)) & 15) / 15;
-            tint.set(dy === 1 ? block.top ?? block.color : block.side ?? block.color)
-              .multiplyScalar(shade * (.86 + variation * .22));
+            const tint = shade * (.86 + variation * .22);
+            const tile = faceTile(id, dy);
             const offset = positions.length / 3;
-            for (const [vx, vy, vz] of corners) {
+            corners.forEach(([vx, vy, vz], corner) => {
               positions.push(lx + vx, y + vy, lz + vz);
-              colors.push(tint.r, tint.g, tint.b);
-            }
+              colors.push(tint, tint, tint);
+              uvs.push(...tileUV(tile, corner));
+            });
             indices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
           }
         }
@@ -201,6 +202,7 @@ export class World {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     const mesh = new THREE.Mesh(geometry, this.material);
     mesh.position.set(startX, 0, startZ);
