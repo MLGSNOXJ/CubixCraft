@@ -32,6 +32,11 @@
           <input id="world-name" maxlength="48" autocomplete="off" placeholder="Новый мир">
           <label for="world-seed">Зерно генерации (seed)</label>
           <input id="world-seed" maxlength="96" autocomplete="off" placeholder="Случайное">
+          <fieldset id="world-mode-options">
+            <legend>Режим игры</legend>
+            <label><input type="radio" name="world-mode" value="survival" checked><span><strong>Выживание</strong><small>Добыча, здоровье и крафт</small></span></label>
+            <label><input type="radio" name="world-mode" value="creative"><span><strong>Креатив</strong><small>Полёт и доступ ко всем предметам</small></span></label>
+          </fieldset>
           <div class="form-actions"><button type="submit">Создать и играть</button><button type="button" class="secondary" id="world-create-back">Назад</button></div>
           <p id="world-create-error" role="status"></p>
         </form>
@@ -57,12 +62,23 @@
       <button id="pause-settings" class="secondary">Настройки</button>
       <button id="pause-title" class="secondary">В меню</button></div>
       <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Удерживай для добычи</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>E</kbd> Инвентарь</span><span><kbd>Q</kbd> Выбросить предмет</span><span><kbd>Esc</kbd> Пауза</span></div>
+      <p id="creative-controls" hidden>Двойной пробел — включить или выключить полёт. Пробел — вверх, Shift — вниз.</p>
       <p id="notice" role="status"></p>
     </div>
   </main>
   <section id="inventory-panel" role="dialog" aria-modal="true" aria-labelledby="inventory-title" hidden>
     <div class="panel inventory-sheet">
       <header><h2 id="inventory-title">Инвентарь</h2><button id="inventory-close" type="button">Закрыть</button></header>
+      <div id="creative-tabs" hidden><button type="button" class="secondary" id="creative-show-catalog">Каталог</button><button type="button" class="secondary" id="creative-show-bag">Рюкзак</button></div>
+      <section id="creative-catalog" hidden aria-label="Каталог предметов">
+        <label for="creative-search">Поиск предметов</label>
+        <input id="creative-search" type="search" autocomplete="off">
+        <div id="creative-categories" aria-label="Категории"></div>
+        <div id="creative-items" class="slot-grid"></div>
+        <p id="creative-empty" hidden>Предметы не найдены.</p><div id="catalog-feedback" role="status"></div>
+        <p class="inventory-help">ЛКМ берёт стопку, ПКМ — один предмет. Shift + ЛКМ кладёт стопку в выбранный слот хотбара.</p>
+      </section>
+      <div id="inventory-bag">
       <div class="craft">
         <div><h3 id="station-name">Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
         <span aria-hidden="true">→</span>
@@ -74,6 +90,7 @@
       </div>
       <div id="inventory-feedback" role="status"></div>
       <h3>Рюкзак</h3><div id="storage-grid" class="slot-grid"></div>
+      </div>
       <h3>Хотбар</h3><div id="quick-grid" class="slot-grid"></div>
       <p class="inventory-help">ЛКМ берёт или кладёт стопку. ПКМ берёт половину или кладёт один предмет. Нажми на результат, чтобы забрать созданный предмет. Q выбрасывает один предмет.</p>
     </div>

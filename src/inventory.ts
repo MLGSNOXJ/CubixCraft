@@ -1,7 +1,26 @@
 import { audio } from './audio';
 import { acceptsFurnaceItem, SMELT_TIME, type Furnace } from './furnace';
 import { itemIcon } from './textures';
-import { items, matchRecipe, store, type Slots, type Stack } from './items';
+import { COAL_ORE, DIAMOND_ORE, FINAL_GATE, FINAL_SOCKET, FURNACE, IRON_ORE, LAVA, OBSIDIAN, PORTAL, SEALED_SOCKET, TORCH, WATER } from './block-ids';
+import {
+  ARROW, BOW, BUCKET, DIAMOND_PICKAXE, FIRESTARTER, IRON_PICKAXE, IRON_SWORD, LAVA_BUCKET,
+  STONE_PICKAXE, STONE_SWORD, WATER_BUCKET, WOODEN_PICKAXE, WORKBENCH,
+  items, matchRecipe, store, type Slots, type Stack,
+} from './items';
+
+const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Оружие', 'Жидкости', 'Материалы'] as const;
+type Category = typeof categories[number];
+
+function categoryOf(id: number): Category {
+  if ([WATER, BUCKET, WATER_BUCKET, LAVA_BUCKET].includes(id)) return 'Жидкости';
+  if ([COAL_ORE, IRON_ORE, DIAMOND_ORE, OBSIDIAN].includes(id)) return 'Руды';
+  if ([ARROW, BOW, STONE_SWORD, IRON_SWORD].includes(id)) return 'Оружие';
+  if ([WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, FIRESTARTER, FURNACE, WORKBENCH, TORCH].includes(id)) return 'Инструменты';
+  return items[id].placeable ? 'Блоки' : 'Материалы';
+}
+
+const catalogIds = items.map((_, id) => id).filter(id =>
+  id > 0 && ![LAVA, PORTAL, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE].includes(id));
 
 export function drawStack(slot: HTMLElement, stack: Stack | null, label: string) {
   slot.replaceChildren();
@@ -39,6 +58,15 @@ export class InventoryPanel {
   private furnaceState = document.querySelector<HTMLElement>('#furnace-state')!;
   private stationName = document.querySelector<HTMLElement>('#station-name')!;
   private slotSignature = '';
+  private catalog = document.querySelector<HTMLElement>('#creative-catalog')!;
+  private bag = document.querySelector<HTMLElement>('#inventory-bag')!;
+  private categoryList = document.querySelector<HTMLElement>('#creative-categories')!;
+  private catalogItems = document.querySelector<HTMLElement>('#creative-items')!;
+  private search = document.querySelector<HTMLInputElement>('#creative-search')!;
+  private catalogFeedback = document.querySelector<HTMLElement>('#catalog-feedback')!;
+  private catalogButton = document.querySelector<HTMLButtonElement>('#creative-show-catalog')!;
+  private bagButton = document.querySelector<HTMLButtonElement>('#creative-show-bag')!;
+  private category: Category = 'Все';
 
   constructor(
     private inventory: Slots,
@@ -48,6 +76,8 @@ export class InventoryPanel {
     private onChange: () => void,
     close: () => void,
     private throwItem: (stack: Stack) => void,
+    private creative = false,
+    private selectedSlot = () => 0,
   ) {
     document.querySelector('#inventory-close')!.addEventListener('click', close);
     this.output.addEventListener('click', () => this.craft());
@@ -56,7 +86,25 @@ export class InventoryPanel {
       this.pointer = { x: event.clientX, y: event.clientY };
       this.updatePointer();
     });
+    document.querySelector<HTMLElement>('#creative-tabs')!.hidden = !creative;
+    if (creative) {
+      this.catalogButton.addEventListener('click', () => this.showCatalog(true));
+      this.bagButton.addEventListener('click', () => this.showCatalog(false));
+      this.search.addEventListener('input', () => this.drawCatalog());
+      categories.forEach(category => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = category;
+        button.addEventListener('click', () => {
+          this.category = category;
+          this.drawCatalog();
+        });
+        this.categoryList.append(button);
+      });
+    }
     this.root.addEventListener('keydown', event => {
+      if (event.target === this.search) return;
       if (event.code !== 'KeyQ' || event.repeat) return;
       const hovered = this.hoveredSlot();
       const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
@@ -96,6 +144,7 @@ export class InventoryPanel {
     this.furnaceStatus.hidden = !furnace;
     this.feedback.textContent = '';
     this.root.hidden = false;
+    this.showCatalog(this.creative && size === 2 && !furnace);
     this.render();
     this.updateFurnace();
     document.querySelector<HTMLButtonElement>('#inventory-close')!.focus();
@@ -110,6 +159,55 @@ export class InventoryPanel {
     this.pointer = undefined;
     this.root.hidden = true;
     this.furnace = undefined;
+  }
+
+  private showCatalog(show: boolean) {
+    this.catalog.hidden = !show;
+    this.bag.hidden = show;
+    this.catalogButton.setAttribute('aria-pressed', String(show));
+    this.bagButton.setAttribute('aria-pressed', String(!show));
+    if (show) this.drawCatalog();
+  }
+
+  private drawCatalog() {
+    this.catalogItems.replaceChildren();
+    this.catalogFeedback.textContent = '';
+    for (const button of this.categoryList.children) {
+      button.setAttribute('aria-pressed', String(button.textContent === this.category));
+    }
+    const query = this.search.value.trim().toLocaleLowerCase('ru');
+    for (const id of catalogIds) {
+      if ((this.category !== 'Все' && categoryOf(id) !== this.category) ||
+          !items[id].name.toLocaleLowerCase('ru').includes(query)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'slot';
+      drawStack(button, { id, count: items[id].limit }, items[id].name);
+      button.addEventListener('click', event => this.takeFromCatalog(id, false, event.shiftKey));
+      button.addEventListener('contextmenu', event => {
+        event.preventDefault();
+        this.takeFromCatalog(id, true, false);
+      });
+      this.catalogItems.append(button);
+    }
+    document.querySelector<HTMLElement>('#creative-empty')!.hidden = this.catalogItems.children.length > 0;
+  }
+
+  private takeFromCatalog(id: number, single: boolean, toHotbar: boolean) {
+    this.catalogFeedback.textContent = '';
+    const count = single ? 1 : items[id].limit;
+    if (toHotbar) this.inventory[this.selectedSlot()] = { id, count };
+    else {
+      const current = this.hand[0];
+      if (current && current.id !== id && !store(current, this.inventory)) {
+        this.catalogFeedback.textContent = 'Сначала положи предмет с курсора в рюкзак или хотбар.';
+        return;
+      }
+      this.hand[0] = { id, count };
+    }
+    audio.play('equip');
+    this.onChange();
+    this.render();
   }
 
   private render() {

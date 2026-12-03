@@ -6,6 +6,7 @@ export const defaults = {
   fov: 71,
   sensitivity: 100,
   volume: 65,
+  music: 42,
   effects: 100,
   interfaceVolume: 55,
 };
@@ -13,7 +14,7 @@ export const defaults = {
 export type Preference = keyof typeof defaults;
 export const ranges: Record<Preference, [number, number, number]> = {
   chunks: [1, 4, 1], resolution: [50, 100, 10], fov: [55, 100, 1], sensitivity: [25, 200, 5],
-  volume: [0, 100, 1], effects: [0, 100, 1], interfaceVolume: [0, 100, 1],
+  volume: [0, 100, 1], music: [0, 100, 1], effects: [0, 100, 1], interfaceVolume: [0, 100, 1],
 };
 
 export const preferences = { ...defaults };

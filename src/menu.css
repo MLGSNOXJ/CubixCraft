@@ -83,3 +83,13 @@ dialog::backdrop { background: #0a161cc4; }
   .world-entry { grid-template-columns: minmax(0,1fr) max-content; }
   .world-entry button:last-child { grid-column: 2; }
 }
+
+#world-mode-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 7px; border: 0; padding: 0; margin: 0 0 7px; }
+#world-mode-options legend { margin-bottom: 6px; font-size: .85rem; }
+#world-mode-options label {
+  display: flex; padding: 9px; gap: 8px; align-items: flex-start;
+  border: 1px solid #60837b; border-radius: 7px; cursor: pointer; background: #19322c;
+}
+#world-mode-options label:has(input:checked) { border-color: #b7d98d; background: #2b4939; }
+#world-mode-options input { width: auto; margin: 2px 0 0; accent-color: #b7d98d; }
+#world-mode-options small { display: block; margin-top: 3px; color: #b9cbbf; }

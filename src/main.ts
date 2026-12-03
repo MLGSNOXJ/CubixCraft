@@ -23,6 +23,7 @@ import { navigateWorld, selectedWorld, worldKey } from './world-library';
 
 const entry = selectedWorld()!;
 const SAVE_KEY = worldKey(entry.id);
+const creative = entry.mode === 'creative';
 const WIDTH = .29;
 const HEIGHT = 1.75;
 const EYE = 1.59;
@@ -68,6 +69,7 @@ interface Save extends RealmSave {
   bench: Slots;
   hand: Slots;
   health: number;
+  flying?: boolean;
   deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'void' | 'dragon';
   position: [number, number, number];
   rotation: [number, number];
@@ -175,9 +177,10 @@ const player = saved ? new THREE.Vector3(...saved.position) : spawn.clone();
 let yaw = saved?.rotation[0] ?? -.55;
 let pitch = saved?.rotation[1] ?? -.12;
 let speedY = 0;
+let flying = creative && saved?.flying === true;
 let grounded = false;
 let fallPeak = player.y;
-let health = saved?.health ?? MAX_HEALTH;
+let health = creative ? MAX_HEALTH : saved?.health ?? MAX_HEALTH;
 let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
   ? saved.deathCause : 'fall';
 let lavaCooldown = 0;
@@ -190,6 +193,8 @@ const hand = saved?.hand ?? emptySlots(1);
 const healthMeter = document.querySelector<HTMLElement>('#health')!;
 const healthFill = document.querySelector<HTMLElement>('#health-fill')!;
 const healthLabel = document.querySelector<HTMLElement>('#health-label')!;
+healthMeter.hidden = creative;
+document.querySelector<HTMLElement>('#creative-controls')!.hidden = !creative;
 function renderHealth() {
   healthMeter.setAttribute('aria-valuenow', String(health));
   healthFill.style.width = `${100 * health / MAX_HEALTH}%`;
@@ -227,7 +232,7 @@ function renderBar() {
   const stack = inventory[selected];
   const arrowsLeft = stack?.id === BOW ?
     inventory.reduce((count, item) => count + (item?.id === ARROW ? item.count : 0), 0) : 0;
-  selectedName.textContent = stack?.id === BOW ? `Лук · стрелы: ${arrowsLeft}` :
+  selectedName.textContent = stack?.id === BOW ? `Лук · стрелы: ${creative ? '∞' : arrowsLeft}` :
     stack ? items[stack.id].name : 'Пустой слот';
 }
 renderBar();
@@ -244,7 +249,7 @@ function save() {
   });
   const snapshot: Save = {
     ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
-    inventory, personal, bench, hand, health, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
+    inventory, personal, bench, hand, health, flying, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -319,9 +324,10 @@ function move(axis: 'x' | 'y' | 'z', distance: number) {
 }
 
 function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
+  if (creative) return;
   health = Math.max(0, health - amount);
   deathCause = cause;
-  audio.play('hurt');
+  audio.play(cause === 'lava' || cause === 'guardian' ? 'ember' : 'hurt');
   renderHealth();
   dirty = true;
   save();
@@ -330,13 +336,18 @@ function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
 function simulate(dt: number) {
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
   const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-  const pace = 5.2 * dt / (Math.hypot(forward, sideways) || 1);
+  if (creative && player.y < -25) {
+    flying = true;
+    player.y = -24.9;
+    dirty = true;
+  }
+  const pace = (flying ? 8.5 : 5.2) * dt / (Math.hypot(forward, sideways) || 1);
   if (forward || sideways) {
     const x = player.x;
     const z = player.z;
     move('x', (sideways * Math.cos(yaw) - forward * Math.sin(yaw)) * pace);
     move('z', (-sideways * Math.sin(yaw) - forward * Math.cos(yaw)) * pace);
-    if (grounded) {
+    if (grounded && !flying) {
       stepDistance += Math.hypot(player.x - x, player.z - z);
       if (stepDistance >= 1.65) {
         stepDistance = 0;
@@ -346,12 +357,24 @@ function simulate(dt: number) {
     }
     dirty = true;
   }
+  if (flying) {
+    const vertical = Number(keys.has('Space')) - Number(keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const nextY = THREE.MathUtils.clamp(player.y + vertical * 7 * dt, -25, MAX_Y + 28);
+    if (nextY !== player.y) {
+      move('y', nextY - player.y);
+      dirty = true;
+    }
+    grounded = false;
+    speedY = 0;
+    fallPeak = player.y;
+    return;
+  }
   const x = Math.floor(player.x);
   const z = Math.floor(player.z);
   const feet = world.get(x, Math.floor(player.y + .2), z);
   const chest = world.get(x, Math.floor(player.y + 1.15), z);
   const inWater = feet === WATER;
-  if (feet === LAVA || chest === LAVA) {
+  if (!creative && (feet === LAVA || chest === LAVA)) {
     lavaCooldown -= dt;
     if (lavaCooldown <= 0) {
       lavaCooldown = .65;
@@ -633,8 +656,9 @@ function start() {
     const tool = inventory[selected]?.id;
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
-    const duration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
+    const normalDuration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
       block === GRAVEL ? .65 : block === TORCH ? .16 : breakTimes[block];
+    const duration = creative && normalDuration ? .055 : normalDuration;
     if (!duration) {
       resetMining();
       return;
@@ -650,7 +674,7 @@ function start() {
     cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
-    const drop = mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
+    const drop = creative ? 0 : mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
       block === GRAVEL && Math.random() < .28 ? FLINT : block;
     const portalEdits = block === OBSIDIAN ? portalsBrokenBy(world, hit) : [];
     world.setMany([[...hit, 0], ...portalEdits]);
@@ -661,7 +685,7 @@ function start() {
     const above: Cell = [hit[0], hit[1] + 1, hit[2]];
     if (world.get(...above) === TORCH) {
       world.set(...above, 0);
-      drops.spawn({ id: TORCH, count: 1 }, new THREE.Vector3(...above).addScalar(.5),
+      if (!creative) drops.spawn({ id: TORCH, count: 1 }, new THREE.Vector3(...above).addScalar(.5),
         new THREE.Vector3(0, .8, 0), .28);
     }
     for (const stack of stacks) {
@@ -669,7 +693,7 @@ function start() {
       drops.spawn(stack, new THREE.Vector3(...hit).addScalar(.5),
         new THREE.Vector3((Math.random() - .5) * 1.2, 1.65, (Math.random() - .5) * 1.2), .28);
     }
-    if (mineral && !drop) {
+    if (!creative && mineral && !drop) {
       const required = ['', 'деревянная', 'каменная', 'железная', 'алмазная'][mineral.tier];
       showHint(`Для добычи нужна ${required} кирка или лучше.`);
     }
@@ -716,7 +740,7 @@ function start() {
     renderBar();
     dirty = true;
     save();
-  }, closeInventory, throwItem);
+  }, closeInventory, throwItem, creative, () => selected);
 
   function closeInventory() {
     panel.close();
@@ -794,6 +818,7 @@ function start() {
   });
 
   function select(index: number) {
+    if (index !== selected) audio.play('equip');
     selected = index;
     cancelBow();
     resetMining();
@@ -820,7 +845,9 @@ function start() {
     save();
   }
 
+  let lastSpace = -Infinity;
   window.addEventListener('keydown', event => {
+    if (panel.visible && event.code === 'KeyE' && event.target instanceof HTMLInputElement) return;
     if (panel.visible && (event.code === 'KeyE' || event.code === 'Escape')) {
       event.preventDefault();
       if (!event.repeat) closeInventory();
@@ -838,7 +865,23 @@ function start() {
       return;
     }
     keys.add(event.code);
-    if (event.code === 'Space') event.preventDefault();
+    if (event.code === 'Space') {
+      event.preventDefault();
+      if (creative && !event.repeat) {
+        const now = performance.now();
+        if (now - lastSpace < 350) {
+          flying = !flying;
+          grounded = false;
+          speedY = 0;
+          fallPeak = player.y;
+          lastSpace = -Infinity;
+          audio.play('fly');
+          showHint(flying ? 'Полёт включён' : 'Полёт выключен');
+          dirty = true;
+          save();
+        } else lastSpace = now;
+      }
+    }
     if (/^Digit[1-9]$/.test(event.code)) select(Number(event.code.slice(-1)) - 1);
   });
   window.addEventListener('keyup', event => keys.delete(event.code));
@@ -855,12 +898,14 @@ function start() {
     cancelBow();
     if (!running || inventory[selected]?.id !== BOW || charge < .12) return;
     const ammo = inventory.findIndex(stack => stack?.id === ARROW);
-    if (ammo < 0) {
+    if (!creative && ammo < 0) {
       showHint('Для лука нужны стрелы.');
       return;
     }
-    const stack = inventory[ammo]!;
-    if (--stack.count === 0) inventory[ammo] = null;
+    if (!creative) {
+      const stack = inventory[ammo]!;
+      if (--stack.count === 0) inventory[ammo] = null;
+    }
     camera.getWorldDirection(combatRay.direction);
     arrows.shoot(camera.position, combatRay.direction, charge);
     audio.play('bow');
@@ -890,7 +935,7 @@ function start() {
       const [, y] = aimed.clear;
       if (y <= MIN_Y || y > MAX_Y || world.getBase(...aimed.clear) !== 0) return;
       if (stack.id === WATER_BUCKET && realm === 'depths') {
-        inventory[selected] = { id: BUCKET, count: 1 };
+        if (!creative) inventory[selected] = { id: BUCKET, count: 1 };
         showHint('Вода испаряется в Пепельных глубинах.');
         firstPerson.hit();
         renderBar();
@@ -905,7 +950,7 @@ function start() {
       }
       world.setMany(edits);
       if (edits.some(([, , , id]) => id === OBSIDIAN)) showHint('Лава остыла и превратилась в обсидиан.');
-      inventory[selected] = { id: BUCKET, count: 1 };
+      if (!creative) inventory[selected] = { id: BUCKET, count: 1 };
     }
     firstPerson.hit();
     audio.play('splash');
@@ -954,7 +999,7 @@ function start() {
     if (event.button !== 2) return;
     const stack = inventory[selected];
     if (stack?.id === BOW) {
-      if (!inventory.some(item => item?.id === ARROW)) showHint('Для лука нужны стрелы.');
+      if (!creative && !inventory.some(item => item?.id === ARROW)) showHint('Для лука нужны стрелы.');
       else drawStarted = performance.now();
       return;
     }
@@ -970,7 +1015,8 @@ function start() {
             showHint('Освободи девять ячеек в центре печати.');
             return;
           }
-          if (--stack.count === 0) inventory[selected] = null;
+          if (!creative && --stack.count === 0) inventory[selected] = null;
+          audio.play('seal');
           showHint(result.count === 12 ? 'Печать открыта. Встань в центр.' : `Гнёзда печати: ${result.count} / 12`);
           firstPerson.hit();
           renderBar();
@@ -1023,7 +1069,7 @@ function start() {
     world.set(...aimed.clear, stack.id);
     audio.play('place', stack.id);
     firstPerson.hit();
-    if (--stack.count === 0) inventory[selected] = null;
+    if (!creative && --stack.count === 0) inventory[selected] = null;
     renderBar();
     dirty = true;
     save();
@@ -1084,7 +1130,7 @@ function start() {
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);
     const x = Math.floor(player.x);
     const z = Math.floor(player.z);
-    const label = `${realm === 'depths' ? 'Глубины · ' : ''}${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
+    const label = `${creative ? (flying ? 'Креатив · Полёт · ' : 'Креатив · ') : ''}${realm === 'depths' ? 'Глубины · ' : ''}${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
     if (status.textContent !== label) status.textContent = label;
     if (gameplayHint.textContent && time > hintUntil) gameplayHint.textContent = '';
     const { changed, pickedUp } = drops.tick(player, inventory, delta, running, time / 1000);

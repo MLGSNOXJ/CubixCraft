@@ -1,25 +1,34 @@
+import { AmbientMusic } from './music';
 import { preferences } from './preferences';
 
-type Sound = 'menu' | 'step' | 'chip' | 'break' | 'place' | 'pickup' | 'hurt' | 'swing' | 'bow' | 'portal' | 'splash' | 'craft';
+type Sound = 'menu' | 'step' | 'chip' | 'break' | 'place' | 'pickup' | 'hurt' | 'swing' | 'bow' | 'portal' | 'splash' | 'craft' | 'equip' | 'fly' | 'ember' | 'seal';
 
 class GameAudio {
   private context?: AudioContext;
   private noise?: AudioBuffer;
+  private music?: AmbientMusic;
 
   unlock() {
     try {
       if (!this.context) {
         this.context = new AudioContext();
+        this.music = new AmbientMusic(this.context);
         const length = Math.floor(this.context.sampleRate * .5);
         this.noise = this.context.createBuffer(1, length, this.context.sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
       }
-      if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
+      if (this.context.state === 'suspended') {
+        void this.context.resume().then(() => this.refreshMusic()).catch(() => undefined);
+      } else {
+        this.refreshMusic();
+      }
     } catch {
       // The game can run without an audio device.
     }
   }
+
+  refreshMusic() { this.music?.update(); }
 
   play(sound: Sound, block = 0) {
     const context = this.context;
@@ -72,6 +81,10 @@ class GameAudio {
       case 'bow': tone(330, 87, .21, .08, 0, 'triangle'); noisy(1.2, .10, .09, 1760); break;
       case 'portal': tone(116, 241, .56, .11, 0, 'triangle'); tone(169, 362, .47, .08, .08); break;
       case 'splash': noisy(.7, .28, .22, 1260); tone(165, 310, .16, .08); break;
+      case 'equip': tone(325, 418, .07, .065, 0, 'triangle'); break;
+      case 'fly': tone(190, 380, .24, .085); noisy(.91, .21, .08, 1080); break;
+      case 'ember': noisy(1.11, .26, .19, 2550); tone(102, 52, .23, .07); break;
+      case 'seal': tone(425, 590, .21, .11); tone(690, 835, .18, .07, .08); break;
       case 'craft': tone(385, 530, .12, .09); tone(565, 820, .14, .075, .07); break;
     }
   }

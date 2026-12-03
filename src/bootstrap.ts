@@ -20,6 +20,7 @@ const settingGroups: { name: string; fields: [Preference, string, string][] }[] 
   { name: 'Управление', fields: [['sensitivity', 'Чувствительность мыши', '%']] },
   { name: 'Звук', fields: [
     ['volume', 'Общая громкость', '%'],
+    ['music', 'Музыка', '%'],
     ['effects', 'Звуки игры', '%'],
     ['interfaceVolume', 'Звуки меню', '%'],
   ] },
@@ -32,6 +33,7 @@ function persistSettings() {
   } catch {
     settingsNotice.textContent = 'Браузер не смог сохранить настройки.';
   }
+  audio.refreshMusic();
   window.dispatchEvent(new Event('cuberealms-settings'));
 }
 
@@ -122,7 +124,7 @@ function setupLibrary() {
       const heading = document.createElement('h3');
       const seed = document.createElement('p');
       heading.textContent = world.name;
-      seed.textContent = `Seed: ${world.seedLabel}`;
+      seed.textContent = `${world.mode === 'creative' ? 'Креатив' : 'Выживание'} · Seed: ${world.seedLabel}`;
       text.append(heading, seed);
       const play = document.createElement('button');
       play.textContent = 'Играть';
@@ -166,7 +168,9 @@ function setupLibrary() {
   get('world-form').addEventListener('submit', event => {
     event.preventDefault();
     try {
-      const world = newWorld(get<HTMLInputElement>('world-name').value, get<HTMLInputElement>('world-seed').value);
+      const form = get<HTMLFormElement>('world-form');
+      const mode = new FormData(form).get('world-mode') === 'creative' ? 'creative' : 'survival';
+      const world = newWorld(get<HTMLInputElement>('world-name').value, get<HTMLInputElement>('world-seed').value, mode);
       saveLibrary([...readLibrary(), world]);
       navigateWorld(world.id);
     } catch {

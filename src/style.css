@@ -214,3 +214,30 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
   height: 6px;
   accent-color: #d7be92;
 }
+
+#creative-tabs, #creative-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 9px;
+}
+#creative-categories button, #creative-tabs button { padding: 5px 8px; font-size: .76rem; }
+#creative-categories button[aria-pressed=true], #creative-tabs button[aria-pressed=true] {
+  background: #d3ef9c;
+  color: #23351c;
+}
+#creative-catalog > label { display: block; margin-top: 9px; font-size: .79rem; }
+#creative-search {
+  width: 100%; margin-top: 4px; padding: 6px 9px; border: 1px solid #6c8c8a;
+  border-radius: 6px; background: #162e33; color: #e6f4e3; font: inherit;
+}
+#creative-items {
+  margin-top: 8px;
+  max-height: min(33vh, 194px);
+  overflow: auto;
+  padding: 3px 4px 3px 3px;
+  grid-template-columns: repeat(auto-fit, minmax(32px, 1fr));
+  width: 100%;
+}
+#creative-items .slot { width: min(100%, 41px); }
+#catalog-feedback { color: #f0c897; font-size: .82rem; }
