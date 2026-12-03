@@ -15,6 +15,9 @@ export const blocks = [
   { name: 'Вода', color: '#448db4' },
   { name: 'Снег', color: '#e1eff0' },
   { name: 'Сланец', color: '#4e4c67' },
+  { name: 'Доски', color: '#c99557', side: '#b67e47' },
+  { name: 'Верстак', color: '#d99c57', side: '#765139', top: '#e8b87d' },
+  { name: 'Булыжник', color: '#687483' },
 ] as const;
 export type Edit = [number, number, number, number];
 type Column = { height: number; biome: string; top: number; tree: number };

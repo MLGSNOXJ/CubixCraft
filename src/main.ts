@@ -1,17 +1,21 @@
 import * as THREE from 'three';
-import { blocks, World, solid, MIN_Y, MAX_Y, type Edit } from './world';
+import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
+import {
+  COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, emptySlots, items, readSlots, store, type Slots,
+} from './items';
+import { drawStack, InventoryPanel } from './inventory';
 import './style.css';
 
 const SAVE_KEY = 'cuberealms-world-v1';
-const DEFAULT_BAR = [1, 2, 3, 4, 5, 6, 8, 0, 0];
 const WIDTH = .29;
 const HEIGHT = 1.75;
 const EYE = 1.59;
 
 interface Save {
   edits: Edit[];
-  bar: number[];
-  counts: number[];
+  inventory: Slots;
+  personal: Slots;
+  bench: Slots;
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -21,9 +25,32 @@ function readSave(): Save | undefined {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return;
-    const save = JSON.parse(raw) as Save;
-    if (Array.isArray(save.edits) && save.bar?.length === 9 && save.counts?.length === blocks.length &&
-        save.position?.length === 3 && save.rotation?.length === 2 && save.selected >= 0 && save.selected < 9) return save;
+    const save = JSON.parse(raw) as Save & { bar?: number[]; counts?: number[] };
+    if (!Array.isArray(save.edits) || save.position?.length !== 3 ||
+        !save.position.every(Number.isFinite) || save.rotation?.length !== 2 ||
+        !save.rotation.every(Number.isFinite) || !Number.isInteger(save.selected) ||
+        save.selected < 0 || save.selected >= 9) return;
+    const inventory = readSlots(save.inventory, 36);
+    if (inventory) {
+      return { ...save, inventory, personal: readSlots(save.personal, 4) ?? emptySlots(4),
+        bench: readSlots(save.bench, 9) ?? emptySlots(9) };
+    }
+    if (save.bar?.length !== 9 || !Array.isArray(save.counts)) return;
+    const migrated = emptySlots(36);
+    const assigned = new Set<number>();
+    save.bar.forEach((id, index) => {
+      const count = save.counts![id];
+      if (!id || !items[id] || assigned.has(id) || !Number.isInteger(count) || count <= 0) return;
+      migrated[index] = { id, count: Math.min(count, items[id].limit) };
+      assigned.add(id);
+    });
+    save.counts.forEach((count, id) => {
+      if (id > 0 && items[id] && !assigned.has(id) && Number.isInteger(count) && count > 0) {
+        store({ id, count: Math.min(count, items[id].limit) }, migrated);
+      }
+    });
+    return { position: save.position, rotation: save.rotation, selected: save.selected, edits: save.edits,
+      inventory: migrated, personal: emptySlots(4), bench: emptySlots(9) };
   } catch {
     // The game can still run when browser storage is unavailable.
   }
@@ -62,8 +89,15 @@ let pitch = saved?.rotation[1] ?? -.12;
 let speedY = 0;
 let grounded = false;
 let selected = saved?.selected ?? 0;
-const bar = saved?.bar ?? [...DEFAULT_BAR];
-const counts = saved?.counts ?? [0, 16, 16, 12, 8, 8, 8, 0, 8, 0];
+const inventory = saved?.inventory ?? emptySlots(36);
+const personal = saved?.personal ?? emptySlots(4);
+const bench = saved?.bench ?? emptySlots(9);
+const gameplayHint = document.querySelector<HTMLElement>('#gameplay-hint')!;
+let hintUntil = 0;
+function showHint(message: string) {
+  gameplayHint.textContent = message;
+  hintUntil = performance.now() + 3200;
+}
 let dirty = false;
 let saveWarning = false;
 
@@ -76,33 +110,25 @@ scene.add(outline);
 
 function renderBar() {
   hotbar.replaceChildren();
-  bar.forEach((id, index) => {
-    const count = counts[id];
+  inventory.slice(0, 9).forEach((stack, index) => {
     const slot = document.createElement('div');
     slot.className = 'slot';
     slot.classList.toggle('active', index === selected);
-    slot.title = count ? blocks[id].name : 'Пусто';
+    drawStack(slot, stack, 'Пусто');
     const number = document.createElement('small');
     number.textContent = String(index + 1);
     slot.append(number);
-    if (count) {
-      const icon = document.createElement('i');
-      icon.style.backgroundColor = blocks[id].color;
-      const quantity = document.createElement('b');
-      quantity.textContent = String(count);
-      slot.append(icon, quantity);
-    }
     hotbar.append(slot);
   });
-  const id = bar[selected];
-  selectedName.textContent = counts[id] ? blocks[id].name : 'Пустой слот';
+  const stack = inventory[selected];
+  selectedName.textContent = stack ? items[stack.id].name : 'Пустой слот';
 }
 renderBar();
 
 function save() {
   if (!dirty) return;
   const snapshot: Save = {
-    edits: world.serialize(), bar, counts, position: player.toArray(), rotation: [yaw, pitch], selected,
+    edits: world.serialize(), inventory, personal, bench, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -209,18 +235,53 @@ function start() {
   window.addEventListener('resize', resize);
 
   let running = false;
-  play.addEventListener('click', async () => {
+  function refreshView() {
+    menu.hidden = running || panel.visible;
+    hud.hidden = !running || panel.visible;
+  }
+
+  async function captureMouse() {
     if (!saveWarning) notice.textContent = '';
     try {
       await canvas.requestPointerLock();
     } catch {
       notice.textContent = 'Не удалось захватить мышь. Нажми кнопку ещё раз.';
     }
-  });
+  }
+
+  const panel = new InventoryPanel(inventory, personal, bench, () => {
+    renderBar();
+    dirty = true;
+    save();
+  }, closeInventory);
+
+  function closeInventory() {
+    panel.close();
+    for (let index = 0; index < bench.length; index++) {
+      const stack = bench[index];
+      if (stack && store(stack, inventory)) {
+        bench[index] = null;
+        dirty = true;
+      }
+    }
+    renderBar();
+    save();
+    refreshView();
+    if (!running) void captureMouse();
+  }
+
+  function openInventory(size: 2 | 3) {
+    panel.open(size);
+    running = false;
+    keys.clear();
+    refreshView();
+    document.exitPointerLock();
+  }
+
+  play.addEventListener('click', captureMouse);
   document.addEventListener('pointerlockchange', () => {
-    running = document.pointerLockElement === canvas;
-    menu.hidden = running;
-    hud.hidden = !running;
+    running = document.pointerLockElement === canvas && !panel.visible;
+    refreshView();
     if (!running) {
       keys.clear();
       play.textContent = 'Продолжить';
@@ -247,7 +308,17 @@ function start() {
   }
 
   window.addEventListener('keydown', event => {
+    if (panel.visible && (event.code === 'KeyE' || event.code === 'Escape')) {
+      event.preventDefault();
+      if (!event.repeat) closeInventory();
+      return;
+    }
     if (!running) return;
+    if (event.code === 'KeyE') {
+      event.preventDefault();
+      if (!event.repeat) openInventory(2);
+      return;
+    }
     keys.add(event.code);
     if (event.code === 'Space') event.preventDefault();
     if (/^Digit[1-9]$/.test(event.code)) select(Number(event.code.slice(-1)) - 1);
@@ -263,23 +334,30 @@ function start() {
     if (!running) return;
     const aimed = target();
     if (!aimed) return;
+    const targetBlock = world.get(...aimed.hit);
+    const stack = inventory[selected];
     if (event.button === 0) {
-      const id = world.get(...aimed.hit);
-      if (aimed.hit[1] <= MIN_Y || counts[id] >= 64) return;
-      if (!bar.includes(id)) {
-        const free = bar.findIndex(item => counts[item] === 0);
-        if (free < 0) return;
-        bar[free] = id;
+      if (aimed.hit[1] <= MIN_Y) return;
+      if (targetBlock === 3 && stack?.id !== WOODEN_PICKAXE) {
+        showHint('Для добычи камня выбери деревянную кирку.');
+        return;
+      }
+      const drop = targetBlock === 3 ? COBBLESTONE : targetBlock;
+      if (!store({ id: drop, count: 1 }, inventory)) {
+        showHint('В инвентаре нет места.');
+        return;
       }
       world.set(...aimed.hit, 0);
-      counts[id]++;
     } else if (event.button === 2) {
-      const id = bar[selected];
+      if (targetBlock === WORKBENCH && !event.shiftKey) {
+        openInventory(3);
+        return;
+      }
       const y = aimed.clear[1];
-      if (!counts[id] || y > MAX_Y || y <= MIN_Y || overlaps(...aimed.clear) ||
-          solid(world.get(...aimed.clear))) return;
-      world.set(...aimed.clear, id);
-      counts[id]--;
+      if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
+          overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
+      world.set(...aimed.clear, stack.id);
+      if (--stack.count === 0) inventory[selected] = null;
     } else return;
     renderBar();
     dirty = true;
@@ -305,6 +383,7 @@ function start() {
     const z = Math.floor(player.z);
     const label = `${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
     if (status.textContent !== label) status.textContent = label;
+    if (gameplayHint.textContent && time > hintUntil) gameplayHint.textContent = '';
     renderer.render(scene, camera);
   });
 }

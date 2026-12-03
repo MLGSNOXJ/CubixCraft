@@ -5,17 +5,31 @@
   <div id="view"></div>
   <div id="hud" hidden>
     <div id="status"></div><div id="aim" aria-hidden="true"></div>
-    <div id="inventory"><div id="selected"></div><div id="bar"></div></div>
+    <div id="inventory"><div id="gameplay-hint" role="status"></div><div id="selected"></div><div id="bar"></div></div>
   </div>
   <main id="menu">
     <div class="panel">
       <h1>CubeRealms</h1>
       <p>Исследуй мир, добывай блоки и строй.</p>
       <button id="play">Войти в мир</button>
-      <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Добыть</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>Esc</kbd> Пауза</span></div>
+      <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Добыть</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>E</kbd> Инвентарь</span><span><kbd>Esc</kbd> Пауза</span></div>
       <p id="notice" role="status"></p>
     </div>
   </main>
+  <section id="inventory-panel" role="dialog" aria-modal="true" aria-labelledby="inventory-title" hidden>
+    <div class="panel inventory-sheet">
+      <header><h2 id="inventory-title">Инвентарь</h2><button id="inventory-close" type="button">Закрыть</button></header>
+      <div class="craft">
+        <div><h3>Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
+        <span aria-hidden="true">→</span>
+        <div><h3>Результат</h3><button id="craft-output" type="button" class="slot"></button></div>
+      </div>
+      <div id="inventory-feedback" role="status"></div>
+      <h3>Рюкзак</h3><div id="storage-grid" class="slot-grid"></div>
+      <h3>Хотбар</h3><div id="quick-grid" class="slot-grid"></div>
+      <p class="inventory-help">Выбери стопку. ЛКМ переносит её, ПКМ переносит один предмет. Повторный клик по выбранной ячейке снимает выделение. Нажми на результат, чтобы создать предмет.</p>
+    </div>
+  </section>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
