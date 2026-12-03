@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN } from './block-ids';
+import { liquid, pouredBlocks } from './fluids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -24,6 +25,7 @@ const rock: Record<number, { drop: number; tier: number; time: number }> = {
   [COAL_ORE]: { drop: COAL, tier: 1, time: 4.2 },
   [IRON_ORE]: { drop: RAW_IRON, tier: 2, time: 4.8 },
   [DIAMOND_ORE]: { drop: DIAMOND, tier: 3, time: 5.2 },
+  [OBSIDIAN]: { drop: OBSIDIAN, tier: 4, time: 34 },
   [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
 };
 
@@ -34,6 +36,7 @@ interface Save {
   bench: Slots;
   hand: Slots;
   health: number;
+  deathCause?: 'lava' | 'fall';
   drops?: SavedDrop[];
   furnaces?: [string, Furnace][];
   position: [number, number, number];
@@ -115,6 +118,8 @@ let speedY = 0;
 let grounded = false;
 let fallPeak = player.y;
 let health = saved?.health ?? MAX_HEALTH;
+let deathCause: 'lava' | 'fall' = saved?.deathCause === 'lava' ? 'lava' : 'fall';
+let lavaCooldown = 0;
 let selected = saved?.selected ?? 0;
 const inventory = saved?.inventory ?? emptySlots(36);
 const personal = saved?.personal ?? emptySlots(4);
@@ -165,7 +170,7 @@ renderBar();
 function save() {
   if (!dirty) return;
   const snapshot: Save = {
-    edits: world.serialize(), inventory, personal, bench, hand, health, drops: drops.serialize(), furnaces: furnaces.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
+    edits: world.serialize(), inventory, personal, bench, hand, health, deathCause, drops: drops.serialize(), furnaces: furnaces.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -183,7 +188,7 @@ window.setInterval(save, 2500);
 
 type Cell = [number, number, number];
 const direction = new THREE.Vector3();
-function target(): { hit: Cell; clear: Cell } | undefined {
+function target(includeLiquids = false): { hit: Cell; clear: Cell } | undefined {
   camera.getWorldDirection(direction);
   const position = camera.position.toArray();
   const vector = direction.toArray();
@@ -196,7 +201,7 @@ function target(): { hit: Cell; clear: Cell } | undefined {
   let previous: Cell = [...cell];
   while (traveled <= 6) {
     const block = world.get(...cell);
-    if (solid(block) || block === TORCH) return { hit: cell, clear: previous };
+    if (solid(block) || block === TORCH || (includeLiquids && liquid(block))) return { hit: cell, clear: previous };
     const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
     traveled = next[axis];
     next[axis] += stepSize[axis];
@@ -240,6 +245,14 @@ function move(axis: 'x' | 'y' | 'z', distance: number) {
   return false;
 }
 
+function hurt(amount: number, cause: 'lava' | 'fall') {
+  health = Math.max(0, health - amount);
+  deathCause = cause;
+  renderHealth();
+  dirty = true;
+  save();
+}
+
 function simulate(dt: number) {
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
   const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
@@ -249,22 +262,32 @@ function simulate(dt: number) {
     move('z', (-sideways * Math.sin(yaw) - forward * Math.cos(yaw)) * pace);
     dirty = true;
   }
-  const inWater = world.get(Math.floor(player.x), Math.floor(player.y + .2), Math.floor(player.z)) === 7;
-  if (keys.has('Space') && (grounded || inWater)) speedY = inWater ? 3.9 : 8;
-  speedY = Math.max(speedY - (inWater ? 8 : 24) * dt, inWater ? -2.6 : -22);
+  const x = Math.floor(player.x);
+  const z = Math.floor(player.z);
+  const feet = world.get(x, Math.floor(player.y + .2), z);
+  const chest = world.get(x, Math.floor(player.y + 1.15), z);
+  const inWater = feet === WATER;
+  if (feet === LAVA || chest === LAVA) {
+    lavaCooldown -= dt;
+    if (lavaCooldown <= 0) {
+      lavaCooldown = .65;
+      hurt(4, 'lava');
+    }
+    if (!health) return;
+  } else {
+    lavaCooldown = 0;
+  }
+  const swimming = liquid(feet);
+  if (keys.has('Space') && (grounded || swimming)) speedY = swimming ? (inWater ? 3.9 : 2.8) : 8;
+  speedY = Math.max(speedY - (swimming ? 8 : 24) * dt, swimming ? -2.6 : -22);
   const y = player.y;
   const moved = move('y', speedY * dt);
   grounded = !moved && speedY < 0;
-  if (inWater) {
+  if (swimming) {
     fallPeak = player.y;
   } else if (grounded) {
     const damage = Math.max(0, Math.ceil(fallPeak - player.y - 3.05));
-    if (damage) {
-      health = Math.max(0, health - damage);
-      renderHealth();
-      dirty = true;
-      save();
-    }
+    if (damage) hurt(damage, 'fall');
     fallPeak = player.y;
   } else {
     fallPeak = Math.max(fallPeak, player.y);
@@ -342,7 +365,7 @@ function start() {
         new THREE.Vector3((Math.random() - .5) * 1.2, 1.65, (Math.random() - .5) * 1.2), .28);
     }
     if (mineral && !drop) {
-      const required = ['', 'деревянная', 'каменная', 'железная'][mineral.tier];
+      const required = ['', 'деревянная', 'каменная', 'железная', 'алмазная'][mineral.tier];
       showHint(`Для добычи нужна ${required} кирка или лучше.`);
     }
     renderBar();
@@ -355,7 +378,9 @@ function start() {
     running = false;
     keys.clear();
     endMining();
-    description.textContent = 'Ты погиб от падения. Можно вернуться в мир.';
+    description.textContent = deathCause === 'lava'
+      ? 'Лава оказалась слишком горячей. Можно вернуться в мир.'
+      : 'Ты погиб от падения. Можно вернуться в мир.';
     play.textContent = 'Возродиться';
     refreshView();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -415,6 +440,7 @@ function start() {
       fallPeak = player.y;
       speedY = 0;
       grounded = false;
+      lavaCooldown = 0;
       health = MAX_HEALTH;
       renderHealth();
       description.textContent = 'Исследуй мир, добывай блоки и строй.';
@@ -506,6 +532,45 @@ function start() {
   window.addEventListener('mouseup', event => {
     if (event.button === 0) endMining();
   });
+  function useBucket(stack: Stack, aimed: NonNullable<ReturnType<typeof target>>) {
+    const source = world.get(...aimed.hit);
+    if (stack.id === BUCKET) {
+      if (!liquid(source)) {
+        showHint('Наведи ведро на воду или лаву.');
+        return;
+      }
+      const filled = { id: source === WATER ? WATER_BUCKET : LAVA_BUCKET, count: 1 };
+      if (stack.count === 1) inventory[selected] = filled;
+      else {
+        if (!store(filled, inventory)) {
+          showHint('В инвентаре нет места для полного ведра.');
+          return;
+        }
+        stack.count--;
+      }
+      world.set(...aimed.hit, 0);
+    } else {
+      const [, y] = aimed.clear;
+      if (y <= MIN_Y || y > MAX_Y || world.get(...aimed.clear) !== 0) return;
+      const edits = pouredBlocks(world, aimed.clear, stack.id === WATER_BUCKET ? WATER : LAVA);
+      if (edits.some(([x, by, z, id]) => id === OBSIDIAN && overlaps(x, by, z))) {
+        showHint('Отойди от места, где образуется обсидиан.');
+        return;
+      }
+      world.setMany(edits);
+      if (edits.some(([, , , id]) => id === OBSIDIAN)) showHint('Лава остыла и превратилась в обсидиан.');
+      inventory[selected] = { id: BUCKET, count: 1 };
+    }
+    firstPerson.hit();
+    renderBar();
+    dirty = true;
+    save();
+  }
+
+  function isBucket(id: number | undefined) {
+    return id === BUCKET || id === WATER_BUCKET || id === LAVA_BUCKET;
+  }
+
   document.addEventListener('mousedown', event => {
     if (!running) return;
     if (event.button === 0) {
@@ -514,10 +579,10 @@ function start() {
       return;
     }
     if (event.button !== 2) return;
-    const aimed = target();
+    const stack = inventory[selected];
+    const aimed = target(isBucket(stack?.id));
     if (!aimed) return;
     const targetBlock = world.get(...aimed.hit);
-    const stack = inventory[selected];
     if (!event.shiftKey) {
       if (targetBlock === WORKBENCH) {
         openInventory(3);
@@ -527,6 +592,10 @@ function start() {
         openInventory(2, furnaces.open(aimed.hit));
         return;
       }
+    }
+    if (stack && isBucket(stack.id)) {
+      useBucket(stack, aimed);
+      return;
     }
     const y = aimed.clear[1];
     if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
@@ -560,7 +629,7 @@ function start() {
     camera.position.copy(player);
     camera.position.y += EYE;
     camera.rotation.set(pitch, yaw, 0);
-    const aimed = running ? target() : undefined;
+    const aimed = running ? target(isBucket(inventory[selected]?.id)) : undefined;
     if (running) tickMining(aimed?.hit, delta);
     outline.visible = Boolean(aimed);
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);

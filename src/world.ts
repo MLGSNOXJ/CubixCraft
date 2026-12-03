@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH } from './block-ids';
+import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER } from './block-ids';
+import { liquid } from './fluids';
 import { caveColumn } from './caves';
 import { TorchLight } from './torch-light';
 import { faceTile, tileUV } from './textures';
@@ -36,9 +37,10 @@ function random(seed: number) {
 const terrain = createNoise2D(random(1207));
 const weather = createNoise2D(random(1779));
 const details = createNoise2D(random(2041));
+const lavaFields = createNoise2D(random(9203));
 const SEA = 8;
 const key = (x: number, z: number) => `${x},${z}`;
-export const solid = (id: number) => id !== 0 && id !== 7 && id !== TORCH;
+export const solid = (id: number) => id !== 0 && !liquid(id) && id !== TORCH;
 const directions = [
   { d: [1, 0, 0], shade: .82, corners: [[1,0,1],[1,0,0],[1,1,1],[1,1,0]] },
   { d: [-1, 0, 0], shade: .69, corners: [[0,0,0],[0,0,1],[0,1,0],[0,1,1]] },
@@ -91,7 +93,10 @@ export class World {
     if (y === MIN_Y) return 9;
     if (y <= c.height) {
       c.caves ??= caveColumn(x, z, MIN_Y, c.height, (bx, bz) => this.column(bx, bz).height);
-      if (c.caves[y - MIN_Y]) return 0;
+      if (c.caves[y - MIN_Y]) {
+        if (y <= -23 && !c.caves[y - MIN_Y - 1] && lavaFields(x / 14, z / 14) > .12) return LAVA;
+        return 0;
+      }
     }
     if (y === c.height) return c.top;
     if (y < c.height) {
@@ -114,7 +119,7 @@ export class World {
       }
       return 3;
     }
-    if (y <= SEA) return 7;
+    if (y <= SEA) return WATER;
     if (c.tree && y <= c.height + c.tree) return 5;
     for (let dz = -2; dz <= 2; dz++) {
       for (let dx = -2; dx <= 2; dx++) {
@@ -137,9 +142,17 @@ export class World {
   }
 
   set(x: number, y: number, z: number, id: number) {
-    this.write(x, y, z, id);
-    const touched = [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]];
-    const chunks = new Set(touched.map(([bx, bz]) => key(Math.floor(bx / SIZE), Math.floor(bz / SIZE))));
+    this.setMany([[x, y, z, id]]);
+  }
+
+  setMany(edits: Edit[]) {
+    const chunks = new Set<string>();
+    for (const [x, y, z, id] of edits) {
+      this.write(x, y, z, id);
+      for (const [bx, bz] of [[x, z], [x - 1, z], [x + 1, z], [x, z - 1], [x, z + 1]]) {
+        chunks.add(key(Math.floor(bx / SIZE), Math.floor(bz / SIZE)));
+      }
+    }
     for (const k of chunks) {
       if (this.meshes.has(k)) {
         const [cx, cz] = k.split(',').map(Number);
@@ -212,18 +225,20 @@ export class World {
         for (let y = MIN_Y; y <= ceiling; y++) {
           const id = this.get(x, y, z);
           if (!id) continue;
+          const isLiquid = liquid(id);
+          const surfaceY = isLiquid && this.get(x, y + 1, z) !== id ? .89 : 1;
           for (const { d: [dx, dy, dz], corners, shade } of directions) {
             const adjacent = this.get(x + dx, y + dy, z + dz);
-            if (id !== TORCH && (solid(adjacent) || (id === 7 && adjacent === 7))) continue;
+            if (id !== TORCH && (solid(adjacent) || (isLiquid && adjacent === id))) continue;
             const variation = ((Math.imul(x, 5479) ^ Math.imul(y, 313) ^ Math.imul(z, 7919)) & 15) / 15;
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
             const cover = this.column(x + dx, z + dz).height - y - dy;
-            const sky = id === TORCH ? 1 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
+            const sky = id === TORCH || id === LAVA ? 1 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
               if (id === TORCH) positions.push(lx + .42 + vx * .16, y + vy * .72, lz + .42 + vz * .16);
-              else positions.push(lx + vx, y + vy, lz + vz);
+              else positions.push(lx + vx, y + vy * surfaceY, lz + vz);
               ambient.push(sky);
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));

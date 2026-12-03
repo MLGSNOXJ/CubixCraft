@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -48,9 +48,11 @@ const palettes: Record<number, string[]> = {
   10: ['#bd8952', '#d2a568', '#9d6c44', '#e3b978'],
   11: wood, 12: stone, 13: dirt, 14: wood, 15: dirt,
   16: stone, 17: stone, 18: stone, 19: stone, 20: stone, 21: wood,
+  22: ['#ed6427', '#b04431', '#ffad44', '#ffe07d'],
+  23: ['#332247', '#4c4165', '#221c36', '#655278'],
 };
 
-for (let index = 1; index < 22; index++) {
+for (let index = 1; index < 24; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
   if (index === 5 || index === 11) {
@@ -110,6 +112,8 @@ blockAtlas.generateMipmaps = false;
 export function faceTile(id: number, vertical: number) {
   if (id === DIAMOND_ORE) return 20;
   if (id === TORCH) return 21;
+  if (id === LAVA) return 22;
+  if (id === OBSIDIAN) return 23;
   if (id === COAL_ORE) return 16;
   if (id === IRON_ORE) return 17;
   if (id === FURNACE) return vertical === 0 ? 19 : 18;
@@ -164,6 +168,16 @@ const torch = canvas(TILE, TILE);
 pixels(torch, [[7, 5, 3, 10, '#895339'], [7, 8, 1, 6, '#c58a55'], [5, 4, 7, 4, '#e58a47'],
   [6, 2, 5, 5, '#ffe280'], [8, 1, 2, 4, '#fff5a9']]);
 itemIcons[TORCH] = torch.canvas.toDataURL();
+
+for (const id of [29, 30, 31]) {
+  const bucket = canvas(TILE, TILE);
+  const liquid = id === 30 ? '#5eaeca' : id === 31 ? '#ff9c40' : '#505764';
+  pixels(bucket, [[3, 5, 10, 7, '#798493'], [4, 12, 8, 2, '#4d5463'],
+    [2, 4, 12, 2, '#d6dfe2'], [3, 5, 10, 2, liquid], [5, 7, 4, 5, '#aeb9c4'],
+    [10, 8, 2, 4, '#697583'], [4, 2, 8, 1, '#aeb9c4'],
+    [3, 3, 1, 2, '#8996a1'], [12, 3, 1, 2, '#8996a1']]);
+  itemIcons[id] = bucket.canvas.toDataURL();
+}
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

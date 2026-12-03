@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -14,6 +14,9 @@ export const STONE_PICKAXE = 21;
 export const IRON_PICKAXE = 22;
 export const DIAMOND = 24;
 export const DIAMOND_PICKAXE = 25;
+export const BUCKET = 29;
+export const WATER_BUCKET = 30;
+export const LAVA_BUCKET = 31;
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
@@ -31,6 +34,11 @@ export const items = [
   { name: 'Алмаз', color: '#72e1d7', limit: 64, placeable: false },
   { name: 'Алмазная кирка', color: '#72e1d7', limit: 1, placeable: false },
   { name: 'Факел', color: '#feb55b', limit: 64, placeable: true },
+  { name: 'Лава', color: '#ed7131', limit: 64, placeable: false },
+  { name: 'Обсидиан', color: '#402e5e', limit: 64, placeable: true },
+  { name: 'Ведро', color: '#aeb9c4', limit: 16, placeable: false },
+  { name: 'Ведро воды', color: '#69a9cf', limit: 1, placeable: false },
+  { name: 'Ведро лавы', color: '#ed7131', limit: 1, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -76,6 +84,7 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shaped: [[IRON_INGOT, 0, IRON_INGOT], [0, IRON_INGOT, 0]], result: { id: BUCKET, count: 1 } },
   { shaped: [[COAL], [STICK]], result: { id: TORCH, count: 4 } },
   { shapeless: [LOG], result: { id: PLANKS, count: 4 } },
   { shaped: [[PLANKS], [PLANKS]], result: { id: STICK, count: 2 } },
