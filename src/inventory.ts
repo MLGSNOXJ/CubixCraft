@@ -39,6 +39,7 @@ export class InventoryPanel {
     private hand: Slots,
     private onChange: () => void,
     close: () => void,
+    private throwItem: (stack: Stack) => void,
   ) {
     document.querySelector('#inventory-close')!.addEventListener('click', close);
     this.output.addEventListener('click', () => this.craft());
@@ -46,6 +47,20 @@ export class InventoryPanel {
     this.root.addEventListener('pointermove', event => {
       this.pointer = { x: event.clientX, y: event.clientY };
       this.updatePointer();
+    });
+    this.root.addEventListener('keydown', event => {
+      if (event.code !== 'KeyQ' || event.repeat) return;
+      const hovered = this.hoveredSlot();
+      const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
+      const slots = this.hand[0] ? this.hand : slot?.parentElement === this.craftGrid ? this.grid : this.inventory;
+      const index = this.hand[0] ? 0 : Number(slot?.dataset.slot);
+      const stack = slots[index];
+      if (!stack) return;
+      event.preventDefault();
+      this.throwItem({ id: stack.id, count: 1 });
+      if (--stack.count === 0) slots[index] = null;
+      this.onChange();
+      this.render();
     });
     this.root.addEventListener('pointerleave', () => {
       this.pointer = undefined;
@@ -107,9 +122,13 @@ export class InventoryPanel {
     }
   }
 
+  private hoveredSlot() {
+    return this.pointer && document.elementFromPoint(this.pointer.x, this.pointer.y);
+  }
+
   private updatePointer() {
     this.cursor.hidden = !this.pointer || !this.hand[0];
-    const hovered = this.pointer && document.elementFromPoint(this.pointer.x, this.pointer.y);
+    const hovered = this.hoveredSlot();
     const name = hovered instanceof Element ? hovered.closest<HTMLElement>('[data-item-name]')?.dataset.itemName : '';
     this.tooltip.hidden = !name;
     if (!this.pointer) return;

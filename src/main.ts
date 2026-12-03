@@ -4,6 +4,8 @@ import {
   COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, emptySlots, items, readSlots, store, type Slots,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
+import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
+import { GroundItems, type SavedDrop } from './drops';
 import './style.css';
 
 const SAVE_KEY = 'cuberealms-world-v1';
@@ -21,6 +23,7 @@ interface Save {
   bench: Slots;
   hand: Slots;
   health: number;
+  drops?: SavedDrop[];
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -79,6 +82,7 @@ scene.fog = new THREE.Fog('#a5d6e5', 25, 43);
 const camera = new THREE.PerspectiveCamera(71, 1, .06, 110);
 camera.rotation.order = 'YXZ';
 const world = new World(scene, saved?.edits ?? []);
+const drops = new GroundItems(scene, world, saved?.drops);
 const spawn = new THREE.Vector3(.5, world.column(0, 0).height + 1.01, .5);
 let spawnDistance = Infinity;
 for (let dz = -6; dz <= 6; dz++) {
@@ -103,7 +107,6 @@ const inventory = saved?.inventory ?? emptySlots(36);
 const personal = saved?.personal ?? emptySlots(4);
 const bench = saved?.bench ?? emptySlots(9);
 const hand = saved?.hand ?? emptySlots(1);
-const mineProgress = document.querySelector<HTMLProgressElement>('#mining-progress')!;
 const healthMeter = document.querySelector<HTMLElement>('#health')!;
 const healthFill = document.querySelector<HTMLElement>('#health-fill')!;
 const healthLabel = document.querySelector<HTMLElement>('#health-label')!;
@@ -149,7 +152,7 @@ renderBar();
 function save() {
   if (!dirty) return;
   const snapshot: Save = {
-    edits: world.serialize(), inventory, personal, bench, hand, health, position: player.toArray(), rotation: [yaw, pitch], selected,
+    edits: world.serialize(), inventory, personal, bench, hand, health, drops: drops.serialize(), position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -259,12 +262,17 @@ function simulate(dt: number) {
 function start() {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   const canvas = renderer.domElement;
+  const cracks = new BlockCracks(scene);
+  const fragments = new BlockFragments(scene);
+  const firstPerson = new FirstPersonHand();
+  renderer.autoClear = false;
   document.querySelector('#view')!.append(canvas);
   function resize() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
     renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
+    firstPerson.resize(camera.aspect);
   }
   resize();
   window.addEventListener('resize', resize);
@@ -275,8 +283,7 @@ function start() {
 
   function resetMining() {
     mining = undefined;
-    mineProgress.hidden = true;
-    mineProgress.value = 0;
+    cracks.hide();
   }
 
   function endMining() {
@@ -301,17 +308,16 @@ function start() {
     const key = `${hit.join(',')}/${block}/${selected}/${tool}`;
     if (mining?.key !== key) mining = { key, seconds: 0 };
     mining.seconds += delta;
-    mineProgress.hidden = false;
-    mineProgress.value = Math.min(1, mining.seconds / duration);
+    cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
     const drop = stone ? (fast ? COBBLESTONE : 0) : block;
-    if (drop && !store({ id: drop, count: 1 }, inventory)) {
-      showHint('В инвентаре нет места.');
-      endMining();
-      return;
-    }
     world.set(...hit, 0);
+    fragments.burst(hit, block);
+    if (drop) {
+      drops.spawn({ id: drop, count: 1 }, new THREE.Vector3(...hit).addScalar(.5),
+        new THREE.Vector3(0, 1.65, 0), .28);
+    }
     if (stone && !fast) showHint('Булыжник выпадает при добыче киркой.');
     renderBar();
     dirty = true;
@@ -347,7 +353,7 @@ function start() {
     renderBar();
     dirty = true;
     save();
-  }, closeInventory);
+  }, closeInventory, throwItem);
 
   function closeInventory() {
     panel.close();
@@ -424,6 +430,25 @@ function start() {
     renderBar();
   }
 
+  function throwItem(stack: { id: number; count: number }) {
+    camera.getWorldDirection(direction);
+    const position = player.clone();
+    position.y += EYE;
+    const velocity = direction.clone().multiplyScalar(5);
+    velocity.y += 1.55;
+    drops.spawn(stack, position, velocity, 1.45);
+    dirty = true;
+  }
+
+  function dropSelected() {
+    const stack = inventory[selected];
+    if (!stack) return;
+    throwItem({ id: stack.id, count: 1 });
+    if (--stack.count === 0) inventory[selected] = null;
+    renderBar();
+    save();
+  }
+
   window.addEventListener('keydown', event => {
     if (panel.visible && (event.code === 'KeyE' || event.code === 'Escape')) {
       event.preventDefault();
@@ -431,6 +456,11 @@ function start() {
       return;
     }
     if (!running) return;
+    if (event.code === 'KeyQ') {
+      event.preventDefault();
+      if (!event.repeat) dropSelected();
+      return;
+    }
     if (event.code === 'KeyE') {
       event.preventDefault();
       if (!event.repeat) openInventory(2);
@@ -454,6 +484,7 @@ function start() {
     if (!running) return;
     if (event.button === 0) {
       miningHeld = true;
+      firstPerson.hit();
       return;
     }
     if (event.button !== 2) return;
@@ -469,6 +500,7 @@ function start() {
     if (!stack || !items[stack.id].placeable || y > MAX_Y || y <= MIN_Y ||
         overlaps(...aimed.clear) || solid(world.get(...aimed.clear))) return;
     world.set(...aimed.clear, stack.id);
+    firstPerson.hit();
     if (--stack.count === 0) inventory[selected] = null;
     renderBar();
     dirty = true;
@@ -497,7 +529,19 @@ function start() {
     const label = `${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
     if (status.textContent !== label) status.textContent = label;
     if (gameplayHint.textContent && time > hintUntil) gameplayHint.textContent = '';
+    const { changed, pickedUp } = drops.tick(player, inventory, delta, running, time / 1000);
+    if (changed) dirty = true;
+    if (pickedUp) {
+      renderBar();
+      save();
+    }
+    fragments.update(delta);
+    renderer.clear();
     renderer.render(scene, camera);
+    if (running) {
+      const walking = grounded && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
+      firstPerson.render(renderer, delta, inventory[selected]?.id ?? 0, walking, miningHeld);
+    }
   });
 }
 

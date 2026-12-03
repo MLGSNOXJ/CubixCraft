@@ -121,22 +121,6 @@ kbd { border: 1px solid #76a3a0; border-radius: 5px; padding: 2px 6px; margin-ri
   padding: 5px 8px;
   font-size: .82rem;
 }
-#mining-progress {
-  position: absolute;
-  top: calc(50% + 17px);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 76px;
-  height: 7px;
-  appearance: none;
-  border: 0;
-  border-radius: 4px;
-  background: #15252bdc;
-  overflow: hidden;
-}
-#mining-progress::-webkit-progress-bar { background: #15252bdc; }
-#mining-progress::-webkit-progress-value { background: #e2f6ab; }
-#mining-progress::-moz-progress-bar { background: #e2f6ab; }
 #health {
   position: relative;
   width: 106px;
