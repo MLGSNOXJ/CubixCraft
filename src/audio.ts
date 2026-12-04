@@ -1,7 +1,7 @@
 import { AmbientMusic } from './music';
 import { preferences } from './preferences';
 
-type Sound = 'menu' | 'step' | 'chip' | 'break' | 'place' | 'pickup' | 'hurt' | 'swing' | 'bow' | 'portal' | 'splash' | 'craft' | 'equip' | 'fly' | 'ember' | 'seal';
+type Sound = 'menu' | 'step' | 'chip' | 'break' | 'place' | 'pickup' | 'hurt' | 'swing' | 'bow' | 'portal' | 'splash' | 'craft' | 'equip' | 'fly' | 'ember' | 'seal' | 'eat';
 
 class GameAudio {
   private context?: AudioContext;
@@ -84,6 +84,7 @@ class GameAudio {
       case 'equip': tone(325, 418, .07, .065, 0, 'triangle'); break;
       case 'fly': tone(190, 380, .24, .085); noisy(.91, .21, .08, 1080); break;
       case 'ember': noisy(1.11, .26, .19, 2550); tone(102, 52, .23, .07); break;
+      case 'eat': noisy(.83, .20, .17, 1360); tone(215, 109, .16, .055, .05); break;
       case 'seal': tone(425, 590, .21, .11); tone(690, 835, .18, .07, .08); break;
       case 'craft': tone(385, 530, .12, .09); tone(565, 820, .14, .075, .07); break;
     }

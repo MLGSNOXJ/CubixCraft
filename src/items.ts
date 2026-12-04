@@ -29,6 +29,14 @@ export const ISLAND_TROPHY = 53;
 export const BOW = 54;
 export const ARROW = 55;
 export const FIBER = 56;
+export const RAW_BOAR = 57;
+export const COOKED_BOAR = 58;
+export const RAW_BIRD = 59;
+export const COOKED_BIRD = 60;
+export const FEATHER = 61;
+export const foodPoints: Record<number, number> = {
+  [RAW_BOAR]: 2, [COOKED_BOAR]: 7, [RAW_BIRD]: 2, [COOKED_BIRD]: 5,
+};
 
 export const items = [
   ...blocks.map(item => ({ ...item, limit: 64, placeable: true })),
@@ -76,6 +84,11 @@ export const items = [
   { name: 'Лук', color: '#bf9c71', limit: 1, placeable: false },
   { name: 'Стрела', color: '#aeb8bf', limit: 64, placeable: false },
   { name: 'Растительное волокно', color: '#aebc8d', limit: 64, placeable: false },
+  { name: 'Сырое мясо кабана', color: '#b36964', limit: 64, placeable: false },
+  { name: 'Жареное мясо кабана', color: '#bd7e54', limit: 64, placeable: false },
+  { name: 'Сырое мясо птицы', color: '#d79883', limit: 64, placeable: false },
+  { name: 'Жареное мясо птицы', color: '#cf9757', limit: 64, placeable: false },
+  { name: 'Перо', color: '#ddd1b8', limit: 64, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -123,6 +136,7 @@ type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
   { shapeless: [6], result: { id: FIBER, count: 2 } },
   { shaped: [[0, STICK, FIBER], [STICK, 0, FIBER], [0, STICK, FIBER]], result: { id: BOW, count: 1 } },
+  { shaped: [[FLINT], [STICK], [FEATHER]], result: { id: ARROW, count: 4 } },
   { shaped: [[FLINT], [STICK], [FIBER]], result: { id: ARROW, count: 4 } },
   { shapeless: [SHADOW_PEARL, HEAT_POWDER], result: { id: SEEKER_EYE, count: 1 } },
   { shapeless: [HEAT_ROD], result: { id: HEAT_POWDER, count: 2 } },

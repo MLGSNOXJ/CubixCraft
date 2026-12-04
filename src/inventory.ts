@@ -1,18 +1,19 @@
 import { bindings, keyCode } from './controls';
 import { audio } from './audio';
-import { acceptsFurnaceItem, SMELT_TIME, type Furnace } from './furnace';
+import { acceptsFurnaceItem, furnaceDuration, type Furnace } from './furnace';
 import { itemIcon } from './textures';
 import { COAL_ORE, DIAMOND_ORE, FINAL_GATE, FINAL_SOCKET, FURNACE, IRON_ORE, LAVA, OBSIDIAN, PORTAL, SEALED_SOCKET, TORCH, WATER } from './block-ids';
 import {
   ARROW, BOW, BUCKET, DIAMOND_PICKAXE, FIRESTARTER, IRON_PICKAXE, IRON_SWORD, LAVA_BUCKET,
   STONE_PICKAXE, STONE_SWORD, WATER_BUCKET, WOODEN_PICKAXE, WORKBENCH,
-  items, matchRecipe, store, type Slots, type Stack,
+  foodPoints, items, matchRecipe, store, type Slots, type Stack,
 } from './items';
 
-const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Оружие', 'Жидкости', 'Материалы'] as const;
+const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Оружие', 'Жидкости', 'Еда', 'Материалы'] as const;
 type Category = typeof categories[number];
 
 function categoryOf(id: number): Category {
+  if (foodPoints[id]) return 'Еда';
   if ([WATER, BUCKET, WATER_BUCKET, LAVA_BUCKET].includes(id)) return 'Жидкости';
   if ([COAL_ORE, IRON_ORE, DIAMOND_ORE, OBSIDIAN].includes(id)) return 'Руды';
   if ([ARROW, BOW, STONE_SWORD, IRON_SWORD].includes(id)) return 'Оружие';
@@ -131,7 +132,7 @@ export class InventoryPanel {
   updateFurnace() {
     if (!this.visible || !this.furnace) return;
     if (JSON.stringify(this.furnace.slots) !== this.slotSignature) this.render();
-    this.furnaceProgress.value = this.furnace.progress / SMELT_TIME;
+    this.furnaceProgress.value = this.furnace.progress / furnaceDuration(this.furnace.slots[0]?.id);
     const label = this.furnace.burn > 0 ? 'Печь горит' :
       this.furnace.slots[0] && !this.furnace.slots[1] ? 'Добавь топливо' : 'Печь остыла';
     if (this.furnaceState.textContent !== label) this.furnaceState.textContent = label;
@@ -141,7 +142,7 @@ export class InventoryPanel {
     this.furnace = furnace;
     this.size = size;
     this.title.textContent = furnace ? 'Печь' : size === 2 ? 'Инвентарь' : 'Верстак';
-    this.stationName.textContent = furnace ? 'Руда и топливо' : 'Крафт';
+    this.stationName.textContent = furnace ? 'Сырьё и топливо' : 'Крафт';
     this.furnaceStatus.hidden = !furnace;
     this.feedback.textContent = '';
     this.root.hidden = false;
@@ -234,7 +235,7 @@ export class InventoryPanel {
       button.className = 'slot';
       button.dataset.slot = String(index);
       const furnaceSlot = slots === this.furnace?.slots;
-      const slotLabel = furnaceSlot ? (index === 0 ? 'Руда' : 'Топливо') : `${label} ${index - start + 1}`;
+      const slotLabel = furnaceSlot ? (index === 0 ? 'Сырьё' : 'Топливо') : `${label} ${index - start + 1}`;
       drawStack(button, slots[index], slotLabel);
       if (furnaceSlot && !slots[index]) {
         const placeholder = document.createElement('span');
@@ -277,7 +278,7 @@ export class InventoryPanel {
     const held = this.hand[0];
     const slot = slots[index];
     if (held && slots === this.furnace?.slots && !acceptsFurnaceItem(index, held.id)) {
-      this.feedback.textContent = index === 0 ? 'Сюда кладут необработанное железо.' : 'Сюда кладут уголь, брёвна, доски или палочки.';
+      this.feedback.textContent = index === 0 ? 'Сюда кладут необработанное железо или сырое мясо.' : 'Сюда кладут уголь, брёвна, доски или палочки.';
       return;
     }
     if (!held && slot) {

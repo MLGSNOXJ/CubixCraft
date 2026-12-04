@@ -1,16 +1,21 @@
 import { FURNACE } from './block-ids';
-import { COAL, IRON_INGOT, LOG, PLANKS, RAW_IRON, STICK, emptySlots, items, readSlots, type Slots } from './items';
+import { COAL, IRON_INGOT, LOG, PLANKS, RAW_IRON, STICK, RAW_BOAR, COOKED_BOAR, RAW_BIRD, COOKED_BIRD, emptySlots, items, readSlots, type Slots } from './items';
 import type { World } from './world';
 
 type Cell = [number, number, number];
-export const SMELT_TIME = 4;
+const recipes: Record<number, { result: number; seconds: number }> = {
+  [RAW_IRON]: { result: IRON_INGOT, seconds: 4 },
+  [RAW_BOAR]: { result: COOKED_BOAR, seconds: 3.5 },
+  [RAW_BIRD]: { result: COOKED_BIRD, seconds: 3 },
+};
+export function furnaceDuration(id?: number) { return id === undefined ? 4 : recipes[id]?.seconds ?? 4; }
 const fuelSeconds: Record<number, number> = { [COAL]: 32, [LOG]: 6, [PLANKS]: 6, [STICK]: 2 };
 
 export function acceptsFurnaceItem(slot: number, id: number) {
-  return slot === 0 ? id === RAW_IRON : !!fuelSeconds[id];
+  return slot === 0 ? !!recipes[id] : !!fuelSeconds[id];
 }
 
-export type Furnace = { slots: Slots; burn: number; progress: number };
+export type Furnace = { slots: Slots; burn: number; progress: number; recipe?: number };
 
 export class Furnaces {
   private states = new Map<string, Furnace>();
@@ -26,7 +31,8 @@ export class Furnaces {
       if (!slots || !Number.isFinite(state.burn) || !Number.isFinite(state.progress)) continue;
       this.states.set(entry[0], {
         slots, burn: Math.max(0, Math.min(32, state.burn)),
-        progress: Math.max(0, Math.min(SMELT_TIME, state.progress)),
+        progress: Math.max(0, Math.min(furnaceDuration(state.recipe ?? slots[0]?.id), state.progress)),
+        recipe: state.recipe ?? slots[0]?.id,
       });
     }
   }
@@ -60,10 +66,16 @@ export class Furnaces {
 
   private advance(state: Furnace, delta: number) {
     const [input, fuel, output] = state.slots;
-    const canSmelt = input?.id === RAW_IRON && (!output ||
-      (output.id === IRON_INGOT && output.count < items[IRON_INGOT].limit));
-    const reset = !canSmelt && state.progress > 0;
-    if (reset) state.progress = 0;
+    const previous = state.progress;
+    if (state.recipe !== input?.id) {
+      state.recipe = input?.id;
+      state.progress = 0;
+    }
+    const recipe = input && recipes[input.id];
+    const canSmelt = recipe && (!output ||
+      (output.id === recipe.result && output.count < items[recipe.result].limit));
+    if (!canSmelt) state.progress = 0;
+    const reset = previous !== state.progress;
     if (canSmelt && state.burn <= 0 && fuel && fuelSeconds[fuel.id]) {
       state.burn = fuelSeconds[fuel.id];
       if (--fuel.count === 0) state.slots[1] = null;
@@ -73,10 +85,10 @@ export class Furnaces {
     state.burn -= active;
     if (!canSmelt) return true;
     state.progress += active;
-    if (state.progress >= SMELT_TIME - 1e-8) {
-      state.progress = Math.max(0, state.progress - SMELT_TIME);
+    if (state.progress >= recipe.seconds - 1e-8) {
+      state.progress = Math.max(0, state.progress - recipe.seconds);
       if (--input.count === 0) state.slots[0] = null;
-      state.slots[2] = { id: IRON_INGOT, count: (output?.count ?? 0) + 1 };
+      state.slots[2] = { id: recipe.result, count: (output?.count ?? 0) + 1 };
     }
     return true;
   }

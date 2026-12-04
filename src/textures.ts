@@ -328,6 +328,26 @@ pixels(fiber, [[4, 5, 7, 2, '#afbd85'], [3, 7, 2, 4, '#819d74'], [5, 10, 6, 2, '
   [10, 6, 2, 4, '#a0b579'], [6, 6, 2, 4, '#ccd6a3']]);
 registerIcon(56, fiber);
 
+const foodColors = [
+  ['#834851','#b96c69','#e2a494'], ['#744735','#ad6c48','#daa06e'],
+  ['#9a5962','#d88d84','#f2bea1'], ['#815437','#c5854b','#edbd79'],
+];
+foodColors.forEach(([dark, body, light], index) => {
+  const icon = canvas(TILE, TILE);
+  if (index >= 2) {
+    pixels(icon, [[8,3,5,7,dark],[6,4,7,5,body],[8,3,3,2,light],[5,7,3,4,body],
+      [3,10,4,2,'#d7c4a0'],[2,11,3,3,'#ebdfbf'],[5,12,2,1,'#b29f83']]);
+  } else {
+    pixels(icon, [[4,4,8,2,dark],[2,6,12,6,dark],[4,12,8,2,dark],
+      [3,6,10,5,body],[5,5,5,7,body],[4,6,6,1,light],[3,7,2,1,light],[7,10,4,1,light]]);
+  }
+  registerIcon(57 + index, icon);
+});
+const feather = canvas(TILE, TILE);
+pixels(feather, [[4,11,2,3,'#9b856a'],[5,9,2,3,'#b3a082'],[6,6,3,5,'#c7c0a8'],
+  [8,4,4,5,'#e1d8be'],[10,2,3,4,'#eae2ca'],[7,8,2,2,'#f3ead1']]);
+registerIcon(61, feather);
+
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];
 }

@@ -312,3 +312,26 @@ progress::-moz-progress-bar { background: var(--progress-fill, #b8cb83); }
 #bow-meter { --progress-fill: #dfc88e; }
 #creative-search { background: #293d37; border-color: #5d7468; }
 #creative-items { padding: 4px; background: #a5a890; border: 1px solid #8d9683; }
+
+#vitals { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 3px; margin-bottom: 7px; }
+#health, #hunger { margin: 0; }
+#hunger {
+  display: flex; align-items: center; gap: 5px;
+  padding: 4px 5px; background: #2e2820ed; border: 1px solid #948269; box-shadow: 2px 2px #12201ed9;
+}
+#hunger-pips { display: flex; gap: 2px; }
+.ration {
+  position: relative; width: clamp(9px, 1.7vw, 15px); height: clamp(10px, 1.8vw, 16px);
+  background: #49372b;
+  clip-path: polygon(18% 0, 72% 0, 72% 12%, 94% 12%, 94% 60%, 78% 60%, 78% 81%,
+    60% 81%, 60% 100%, 19% 100%, 19% 81%, 0 81%, 0 22%, 18% 22%);
+}
+.ration::before { content: ''; position: absolute; inset: 2px; clip-path: inherit; background: #675647; }
+.ration[data-fill="1"]::before { background: linear-gradient(90deg, #edb772 50%, #675647 50%); }
+.ration[data-fill="2"]::before { background: linear-gradient(135deg, #ffdb9a, #c57847); }
+#hunger-label { color: #eee1bc; font: 500 .79rem var(--pixel); }
+#food-meter {
+  --progress-fill: #e8b767;
+  position: absolute; left: 50%; top: calc(50% + 33px); transform: translateX(-50%);
+  width: 85px; height: 6px;
+}

@@ -6,10 +6,12 @@ import { liquid, pouredBlocks } from './fluids';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, foodPoints, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
+import { Animals, type SavedAnimal } from './animals';
+import { Nutrition, MAX_HUNGER, type SavedNutrition } from './nutrition';
 import { Daylight, DAY_SECONDS, dayClock, isNight, readDayTime } from './daylight';
 import { NightWalkers, WALKER_HEALTH, type SavedWalker } from './night-walkers';
 import { Arrows } from './arrows';
@@ -59,6 +61,7 @@ interface RealmSave {
   guardians?: SavedGuardian[];
   shadows?: SavedShadow[];
   walkers?: SavedWalker[];
+  animals?: SavedAnimal[];
   battle?: SavedBattle;
 }
 
@@ -75,7 +78,8 @@ interface Save extends RealmSave {
   health: number;
   flying?: boolean;
   dayTime?: number;
-  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'walker' | 'void' | 'dragon';
+  nutrition?: SavedNutrition;
+  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'walker' | 'void' | 'dragon' | 'hunger';
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -146,6 +150,7 @@ function loadRealm(realm: Realm, data?: RealmSave) {
     guardians: new Guardians(scene, world, drops, data?.guardians),
     shadows: new Shadows(scene, world, drops, data?.shadows),
     walkers: new NightWalkers(scene, world, drops, data?.walkers),
+    animals: new Animals(scene, world, drops, data?.animals),
     battle: new FinalBattle(scene, world, drops, data?.battle), arrows: new Arrows(scene, world) };
 }
 
@@ -154,7 +159,7 @@ const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('de
 let realm: Realm = saved?.realm === 'depths' || saved?.realm === 'island' ? saved.realm : 'overworld';
 let islandReturn = saved?.islandReturn?.length === 3 && saved.islandReturn.every(Number.isSafeInteger) ?
   saved.islandReturn : undefined;
-let { scene, world, furnaces, drops, guardians, shadows, walkers, battle, arrows } = realms[realm];
+let { scene, world, furnaces, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm];
 const surfaceWorld = realms.overworld.world;
 const daylight = new Daylight(realms.overworld.scene);
 let dayTime = readDayTime(saved?.dayTime);
@@ -189,8 +194,9 @@ let flying = creative && saved?.flying === true;
 let grounded = false;
 let fallPeak = player.y;
 let health = creative ? MAX_HEALTH : saved?.health ?? MAX_HEALTH;
-let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'walker' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
+let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'walker' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon' || saved?.deathCause === 'hunger'
   ? saved.deathCause : 'fall';
+const nutrition = new Nutrition(saved?.nutrition);
 let lavaCooldown = 0;
 let stepDistance = 0;
 let selected = saved?.selected ?? 0;
@@ -208,6 +214,24 @@ const hearts = Array.from({ length: MAX_HEALTH / 2 }, () => {
 });
 const healthLabel = document.querySelector<HTMLElement>('#health-label')!;
 healthMeter.hidden = creative;
+const hungerMeter = document.querySelector<HTMLElement>('#hunger')!;
+const hungerPips = document.querySelector<HTMLElement>('#hunger-pips')!;
+const hungerLabel = document.querySelector<HTMLElement>('#hunger-label')!;
+hungerMeter.hidden = creative;
+const rations = Array.from({ length: MAX_HUNGER / 2 }, () => {
+  const icon = document.createElement('span');
+  icon.className = 'ration';
+  hungerPips.append(icon);
+  return icon;
+});
+function renderHunger() {
+  hungerMeter.setAttribute('aria-valuenow', String(nutrition.fullness));
+  rations.forEach((ration, index) => {
+    ration.dataset.fill = String(Math.max(0, Math.min(2, nutrition.fullness - index * 2)));
+  });
+  hungerLabel.textContent = `${nutrition.fullness} / ${MAX_HUNGER}`;
+}
+renderHunger();
 document.querySelector<HTMLElement>('#creative-controls')!.hidden = !creative;
 function renderHealth() {
   healthMeter.setAttribute('aria-valuenow', String(health));
@@ -266,11 +290,11 @@ function save() {
   }
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
     edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
-    shadows: state.shadows.serialize(), walkers: state.walkers.serialize(), battle: state.battle.serialize(),
+    shadows: state.shadows.serialize(), walkers: state.walkers.serialize(), animals: state.animals.serialize(), battle: state.battle.serialize(),
   });
   const snapshot: Save = {
     ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
-    inventory, personal, bench, hand, health, flying, dayTime, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
+    inventory, personal, bench, hand, health, flying, dayTime, nutrition: nutrition.serialize(), deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -443,6 +467,32 @@ function start() {
   const combatRay = new THREE.Ray();
   let attackCooldown = 0;
   let drawStarted = 0;
+  let eatStarted = 0;
+  let eatingId = 0;
+  const EAT_MS = 850;
+  const foodMeter = document.querySelector<HTMLProgressElement>('#food-meter')!;
+
+  function tickEating(time: number) {
+    if (!eatStarted) return;
+    const stack = inventory[selected];
+    if (!stack || stack.id !== eatingId) {
+      cancelUsing();
+      return;
+    }
+    const progress = (time - eatStarted) / EAT_MS;
+    foodMeter.hidden = false;
+    foodMeter.value = Math.min(1, progress);
+    if (progress < 1) return;
+    cancelUsing();
+    if (!nutrition.eat(foodPoints[stack.id])) return;
+    if (--stack.count === 0) inventory[selected] = null;
+    audio.play('eat');
+    firstPerson.hit();
+    renderBar();
+    renderHunger();
+    dirty = true;
+    save();
+  }
   const bowMeter = document.querySelector<HTMLProgressElement>('#bow-meter')!;
   const battlePanel = document.querySelector<HTMLElement>('#battle-panel')!;
   const battleMeter = document.querySelector<HTMLProgressElement>('#battle-meter')!;
@@ -459,9 +509,10 @@ function start() {
     if (battleText.textContent !== text) battleText.textContent = text;
   }
 
-  function cancelBow() {
+  function cancelUsing() {
     drawStarted = 0;
-    bowMeter.hidden = true;
+    eatStarted = 0;
+    bowMeter.hidden = foodMeter.hidden = true;
   }
 
   function attackRanged(ray: THREE.Ray, range: number, damage: number) {
@@ -489,12 +540,16 @@ function start() {
   function aimSurfaceEnemy(ray: THREE.Ray, range: number) {
     const shadow = shadows.aim(ray, range);
     const walker = walkers.aim(ray, range);
-    if (walker && (!shadow || ray.origin.distanceToSquared(walker.position) < ray.origin.distanceToSquared(shadow.position))) {
-      return { label: 'Каменный бродяга', health: walker.health, max: WALKER_HEALTH,
-        hit: (damage: number) => walkers.hit(walker, damage) };
-    }
-    return shadow && { label: 'Странник Тени', health: shadow.health, max: 20,
-      hit: (damage: number) => shadows.hit(shadow, damage) };
+    const animal = animals.aim(ray, range);
+    const targets = [
+      shadow && { position: shadow.position, label: 'Странник Тени', health: shadow.health, max: 20,
+        hit: (damage: number) => shadows.hit(shadow, damage) },
+      walker && { position: walker.position, label: 'Каменный бродяга', health: walker.health, max: WALKER_HEALTH,
+        hit: (damage: number) => walkers.hit(walker, damage) },
+      animal,
+    ];
+    return targets.filter(target => target !== undefined).sort((a, b) =>
+      ray.origin.distanceToSquared(a.position) - ray.origin.distanceToSquared(b.position))[0];
   }
 
   function aimAtEnemy() {
@@ -526,10 +581,10 @@ function start() {
     guardians.clearProjectiles();
     arrows.clear();
     battle.clearHazards();
-    cancelBow();
+    cancelUsing();
     realm = destination;
     guidingUntil = 0;
-    ({ scene, world, furnaces, drops, guardians, shadows, walkers, battle, arrows } = realms[realm]);
+    ({ scene, world, furnaces, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm]);
     scene.add(outline);
     cracks.attach(scene);
     fragments.attach(scene);
@@ -745,11 +800,12 @@ function start() {
       dragon: 'Тебя одолел Стеклокрыл.',
       void: 'Ты упал за край острова.',
       fall: 'Ты погиб от падения.',
+      hunger: 'Ты погиб от голода.',
     };
     description.textContent = `${deathMessages[deathCause]} Можно вернуться в мир.`;
     guardians.clearProjectiles();
     battle.clearHazards();
-    cancelBow();
+    cancelUsing();
     play.textContent = 'Возродиться';
     refreshView();
     if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -792,7 +848,7 @@ function start() {
 
   function openInventory(size: 2 | 3, furnace?: Furnace) {
     endMining();
-    cancelBow();
+    cancelUsing();
     panel.open(size, furnace);
     running = false;
     keys.clear();
@@ -813,6 +869,8 @@ function start() {
       grounded = false;
       lavaCooldown = 0;
       health = MAX_HEALTH;
+      nutrition.reset();
+      renderHunger();
       renderHealth();
       description.textContent = 'Исследуй мир, добывай блоки и строй.';
       play.textContent = 'Продолжить';
@@ -829,7 +887,7 @@ function start() {
     refreshView();
     if (!running) {
       keys.clear();
-      cancelBow();
+      cancelUsing();
       endMining();
       if (health) play.textContent = 'Продолжить';
       save();
@@ -853,7 +911,7 @@ function start() {
   function select(index: number) {
     if (index !== selected) audio.play('equip');
     selected = index;
-    cancelBow();
+    cancelUsing();
     resetMining();
     dirty = true;
     renderBar();
@@ -946,9 +1004,11 @@ function start() {
   window.addEventListener('mouseup', event => releaseAction(`Mouse${event.button}`));
   function releaseAction(code: string) {
     if (code === bindings.attack) endMining();
-    if (code !== bindings.use || !drawStarted) return;
+    if (code !== bindings.use) return;
+    if (eatStarted) cancelUsing();
+    if (!drawStarted) return;
     const charge = Math.min(1, (performance.now() - drawStarted) / 720);
-    cancelBow();
+    cancelUsing();
     if (!running || inventory[selected]?.id !== BOW || charge < .12) return;
     const ammo = inventory.findIndex(stack => stack?.id === ARROW);
     if (!creative && ammo < 0) {
@@ -1026,6 +1086,7 @@ function start() {
 
   function beginAction(action: 'attack' | 'use', shifting: boolean) {
     if (action === 'attack') {
+      if (eatStarted) cancelUsing();
       const held = inventory[selected]?.id;
       if (realm === 'island' && attackCooldown <= 0) {
         combatRay.origin.copy(camera.position);
@@ -1057,6 +1118,14 @@ function start() {
       return;
     }
     const stack = inventory[selected];
+    if (stack && foodPoints[stack.id]) {
+      if (!creative && nutrition.fullness < MAX_HUNGER) {
+        eatingId = stack.id;
+        eatStarted = performance.now();
+        endMining();
+      } else if (!creative) showHint('Ты уже сыт.');
+      return;
+    }
     if (stack?.id === BOW) {
       if (!creative && !inventory.some(item => item?.id === ARROW)) showHint('Для лука нужны стрелы.');
       else drawStarted = performance.now();
@@ -1157,6 +1226,7 @@ function start() {
             dayTime = (dayTime + Math.min(elapsed, .25)) % DAY_SECONDS;
             dirty = true;
           }
+          if (animals.tick(player, delta, time / 1000, !isNight(dayTime))) dirty = true;
           if (walkers.tick(player, delta, time / 1000, isNight(dayTime), () => {
             if (health) hurt(3, 'walker');
           })) dirty = true;
@@ -1171,6 +1241,18 @@ function start() {
           if (health) hurt(amount, 'dragon');
         })) dirty = true;
         arrows.tick(delta, attackRanged);
+        if (!creative && health && !document.hidden) {
+          const prior = nutrition.fullness;
+          const moving = [bindings.forward, bindings.left, bindings.back, bindings.right].some(key => keys.has(key));
+          const effect = nutrition.tick(Math.min(elapsed, .25), moving, health < MAX_HEALTH);
+          if (prior !== nutrition.fullness) renderHunger();
+          dirty = true;
+          if (effect === 'heal') {
+            health = Math.min(MAX_HEALTH, health + 1);
+            renderHealth();
+          } else if (effect === 'starve') hurt(1, 'hunger');
+          if (health) tickEating(time);
+        }
         if (!health) showDeath();
       }
     }
