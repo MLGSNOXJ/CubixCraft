@@ -94,6 +94,15 @@
         <span aria-hidden="true">→</span>
         <div><h3>Результат</h3><button id="craft-output" type="button" class="slot"></button></div>
       </div>
+      <details id="recipe-book">
+        <summary>Книга рецептов</summary>
+        <div class="recipe-filters">
+          <label>Поиск <input id="recipe-search" type="search" autocomplete="off"></label>
+          <label><input id="recipe-available" type="checkbox"> Есть материалы</label>
+        </div>
+        <div id="recipe-list"></div>
+        <p id="recipe-empty" class="inventory-help" hidden>Подходящих рецептов нет.</p>
+      </details>
       <section id="chest-storage" hidden>
         <h3>Хранилище</h3><div id="chest-grid" class="slot-grid"></div>
         <p class="inventory-help">Shift + ЛКМ переносит стопку между сундуком и инвентарём.</p>

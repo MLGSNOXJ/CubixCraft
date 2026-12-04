@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
-import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH, FINAL_GATE, CROP_FIRST, isCrop } from './block-ids';
+import { COAL_ORE, IRON_ORE, DIAMOND_ORE, TORCH, LAVA, WATER, GRAVEL, PORTAL, ASH, FINAL_GATE, CROP_FIRST, GLASS, isCrop } from './block-ids';
 import { FluidFlow, liquid } from './fluids';
 import { islandBlock, islandColumn } from './island';
 import { citadelBlock, citadelTop } from './citadel';
@@ -322,7 +322,7 @@ export class World {
     const indices: number[] = [];
     const waterIndices: number[] = [];
     const portalIndices: number[] = [];
-    const plantIndices: number[] = [];
+    const cutoutIndices: number[] = [];
     const uvs: number[] = [];
     const ambient: number[] = [];
     const startX = cx * SIZE;
@@ -351,7 +351,7 @@ export class World {
             const adjacent = this.get(x + dx, y + dy, z + dz);
             if (plant && dx !== 1 && dz !== 1) continue;
             if (id === FINAL_GATE && dy !== 1) continue;
-            if (!plant && (id === PORTAL ? (portalAlongX ? dz !== 1 : dx !== 1) : id !== TORCH && solid(adjacent))) continue;
+            if (!plant && (id === PORTAL ? (portalAlongX ? dz !== 1 : dx !== 1) : id !== TORCH && (adjacent === GLASS ? id === GLASS : solid(adjacent)))) continue;
             let faceBase = 0;
             if (isLiquid && adjacent === id) {
               if (dy !== 0) continue;
@@ -377,7 +377,7 @@ export class World {
               colors.push(tint, tint, tint);
               uvs.push(...tileUV(tile, corner));
             });
-            const faceIndices = plant ? plantIndices : id === WATER ? waterIndices : id === PORTAL || id === FINAL_GATE ? portalIndices : indices;
+            const faceIndices = plant || id === GLASS ? cutoutIndices : id === WATER ? waterIndices : id === PORTAL || id === FINAL_GATE ? portalIndices : indices;
             faceIndices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3);
           }
         }
@@ -388,13 +388,13 @@ export class World {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setAttribute('caveLight', new THREE.Float32BufferAttribute(ambient, 1));
-    geometry.setIndex(indices.concat(waterIndices, portalIndices, plantIndices));
+    geometry.setIndex(indices.concat(waterIndices, portalIndices, cutoutIndices));
     if (indices.length) geometry.addGroup(0, indices.length, 0);
     if (waterIndices.length) geometry.addGroup(indices.length, waterIndices.length, 1);
     if (portalIndices.length) geometry.addGroup(indices.length + waterIndices.length, portalIndices.length, 2);
-    if (plantIndices.length) geometry.addGroup(indices.length + waterIndices.length + portalIndices.length, plantIndices.length, 3);
+    if (cutoutIndices.length) geometry.addGroup(indices.length + waterIndices.length + portalIndices.length, cutoutIndices.length, 3);
     const mesh = new THREE.Mesh(geometry, [
-      this.torchLight.material, this.torchLight.waterMaterial, this.torchLight.portalMaterial, this.torchLight.plantMaterial,
+      this.torchLight.material, this.torchLight.waterMaterial, this.torchLight.portalMaterial, this.torchLight.cutoutMaterial,
     ]);
     mesh.position.set(startX, 0, startZ);
     const k = key(cx, cz);

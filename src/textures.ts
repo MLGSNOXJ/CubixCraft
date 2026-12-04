@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, GLASS, SMOOTH_STONE, GRAVEL_TILES, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -212,6 +212,45 @@ for (const index of [44, 45]) {
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
 }
 
+const constructionPalettes = [
+  ['#939e9b', '#a6b0ad', '#798684', '#c4ceca'],
+  ['#87928c', '#9ca7a1', '#717e78', '#abb7ab'],
+  ['#cfab79', '#e3bd89', '#b59062', '#edcc98'],
+  ['#565360', '#6b6574', '#3a3944', '#827e8b'],
+  ['#be8651', '#d2a06b', '#8e613e', '#e2b785'],
+  ['#9b8a82', '#af9e93', '#746460', '#c7b5a9'],
+];
+for (let index = 46; index <= 52; index++) {
+  const tile = canvas(TILE, TILE);
+  if (index === 46) {
+    pixels(tile, [[0, 0, 16, 1, '#c6e7e5'], [0, 15, 16, 1, '#7fa8aa'],
+      [0, 1, 1, 14, '#a7cccd'], [15, 1, 1, 14, '#7fa8aa'],
+      [9, 3, 3, 1, '#c9e8e7'], [8, 4, 2, 1, '#c9e8e7'], [5, 6, 3, 1, '#c9e8e7']]);
+  } else {
+    grain(tile, index * 731, constructionPalettes[index - 47]);
+    if (index === 47 || index === 50) {
+      const [, light, dark] = constructionPalettes[index - 47];
+      pixels(tile, [[0, 0, 16, 1, light], [0, 15, 16, 1, dark], [15, 0, 1, 16, dark]]);
+    }
+    if (index === 48 || index === 52) {
+      const grout = index === 48 ? '#59635e' : '#655652';
+      pixels(tile, [[0, 7, 16, 1, grout], [0, 15, 16, 1, grout],
+        [4, 0, 1, 7, grout], [11, 0, 1, 7, grout], [7, 8, 1, 7, grout]]);
+    }
+    if (index === 49) {
+      pixels(tile, [[0, 4, 12, 1, '#b59062'], [4, 9, 12, 1, '#e3bd89'], [0, 13, 16, 1, '#b59062']]);
+    }
+    if (index === 51) {
+      for (let n = 0; n < 16; n += 4) {
+        const half = n < 8 ? 0 : 8;
+        pixels(tile, [[n, half, 1, 8, '#875738'], [8 - half, n, 8, 1, '#875738']]);
+      }
+    }
+  }
+  tiles[index] = tile.canvas.toDataURL();
+  atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
+}
+
 export const blockAtlas = new THREE.CanvasTexture(atlas.canvas);
 blockAtlas.colorSpace = THREE.SRGBColorSpace;
 blockAtlas.magFilter = THREE.NearestFilter;
@@ -219,6 +258,8 @@ blockAtlas.minFilter = THREE.NearestFilter;
 blockAtlas.generateMipmaps = false;
 
 export function faceTile(id: number, vertical: number) {
+  if (id === GLASS) return 46;
+  if (id >= SMOOTH_STONE && id <= GRAVEL_TILES) return 47 + id - SMOOTH_STONE;
   if (id === CHEST) return vertical === 0 ? 44 : 45;
   if (isCrop(id)) return 40 + id - CROP_FIRST;
   if (isFarmland(id)) return vertical > 0 ? (id === WET_FARMLAND ? 39 : 38) : 2;
@@ -409,6 +450,26 @@ pixels(bread, [[4, 4, 9, 1, '#94552e'], [2, 5, 12, 7, '#ac6a36'],
   [4, 12, 9, 1, '#94552e'], [3, 5, 10, 5, '#db9a4f'], [4, 5, 8, 1, '#eab467'],
   [5, 6, 2, 2, '#f3c783'], [9, 6, 2, 2, '#f3c783']]);
 registerIcon(71, bread);
+
+for (const [tier, colors] of [
+  ['#98623d', '#d9a875', '#eac293'],
+  ['#555f69', '#8795a0', '#b2bdc3'],
+  ['#77858e', '#adbfc5', '#e1eaeb'],
+].entries()) {
+  const [shadow, body, light] = colors;
+  for (const shovel of [false, true]) {
+    const tool = canvas(TILE, TILE);
+    for (let n = 0; n < 10; n++) pixels(tool, [[3 + n, 13 - n, 2, 2, n % 2 ? '#c28e5a' : '#94633e']]);
+    if (shovel) {
+      pixels(tool, [[9, 3, 5, 4, shadow], [10, 2, 3, 6, shadow],
+        [10, 3, 3, 3, body], [11, 2, 2, 1, light], [10, 3, 1, 2, light]]);
+    } else {
+      pixels(tool, [[7, 2, 7, 5, shadow], [5, 3, 4, 5, shadow],
+        [6, 3, 7, 3, body], [7, 2, 6, 1, light], [5, 4, 2, 3, light]]);
+    }
+    registerIcon((shovel ? 83 : 80) + tier, tool);
+  }
+}
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE || id === CHEST ? 0 : 1)];

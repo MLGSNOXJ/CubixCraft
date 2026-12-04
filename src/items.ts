@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, CHEST } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, CHEST, GLASS, SMOOTH_STONE, STONE_BRICKS, SANDSTONE, POLISHED_BASALT, PARQUET, GRAVEL_TILES } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -38,6 +38,14 @@ export const STONE_HOE = 68;
 export const SEEDS = 69;
 export const WHEAT = 70;
 export const BREAD = 71;
+export const WOODEN_AXE = 80;
+export const STONE_AXE = 81;
+export const IRON_AXE = 82;
+export const WOODEN_SHOVEL = 83;
+export const STONE_SHOVEL = 84;
+export const IRON_SHOVEL = 85;
+export const axes = [WOODEN_AXE, STONE_AXE, IRON_AXE];
+export const shovels = [WOODEN_SHOVEL, STONE_SHOVEL, IRON_SHOVEL];
 export const foodPoints: Record<number, number> = {
   [RAW_BOAR]: 2, [COOKED_BOAR]: 7, [RAW_BIRD]: 2, [COOKED_BIRD]: 5, [BREAD]: 5,
 };
@@ -104,6 +112,19 @@ export const items = [
   { name: 'Пшеница', color: '#e3b354', limit: 64, placeable: false },
   { name: 'Хлеб', color: '#cb8d48', limit: 64, placeable: false },
   { name: 'Сундук', color: '#ad7649', limit: 64, placeable: true },
+  { name: 'Стекло', color: '#b3d8d6', limit: 64, placeable: true },
+  { name: 'Гладкий камень', color: '#9da7a4', limit: 64, placeable: true },
+  { name: 'Каменные кирпичи', color: '#85918c', limit: 64, placeable: true },
+  { name: 'Песчаник', color: '#cba674', limit: 64, placeable: true },
+  { name: 'Полированный базальт', color: '#545061', limit: 64, placeable: true },
+  { name: 'Паркет', color: '#bf864e', limit: 64, placeable: true },
+  { name: 'Гравийная плитка', color: '#93817a', limit: 64, placeable: true },
+  { name: 'Деревянный топор', color: '#dca46b', limit: 1, placeable: false },
+  { name: 'Каменный топор', color: '#84919e', limit: 1, placeable: false },
+  { name: 'Железный топор', color: '#c4d2d4', limit: 1, placeable: false },
+  { name: 'Деревянная лопата', color: '#dca46b', limit: 1, placeable: false },
+  { name: 'Каменная лопата', color: '#84919e', limit: 1, placeable: false },
+  { name: 'Железная лопата', color: '#c4d2d4', limit: 1, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -147,8 +168,17 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 }
 
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
-type Recipe = Pattern & { result: Stack };
+export type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  ...[[SMOOTH_STONE, STONE_BRICKS], [4, SANDSTONE], [BASALT, POLISHED_BASALT],
+    [GRAVEL, GRAVEL_TILES]].map(([material, id]) => ({
+    shaped: [[material, material], [material, material]], result: { id, count: 4 },
+  })),
+  { shaped: [[PLANKS, PLANKS]], result: { id: PARQUET, count: 2 } },
+  ...[PLANKS, COBBLESTONE, IRON_INGOT].flatMap((material, tier) => [
+    { shaped: [[material, material], [material, STICK], [0, STICK]], result: { id: axes[tier], count: 1 } },
+    { shaped: [[material], [STICK], [STICK]], result: { id: shovels[tier], count: 1 } },
+  ]),
   { shaped: [[PLANKS, PLANKS, PLANKS], [PLANKS, 0, PLANKS], [PLANKS, PLANKS, PLANKS]], result: { id: CHEST, count: 1 } },
   { shaped: [[COBBLESTONE, COBBLESTONE], [0, STICK], [0, STICK]], result: { id: STONE_HOE, count: 1 } },
   { shaped: [[WHEAT, WHEAT, WHEAT]], result: { id: BREAD, count: 1 } },

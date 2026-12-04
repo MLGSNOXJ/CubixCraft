@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { TORCH } from './block-ids';
+import { GLASS, TORCH } from './block-ids';
 import { items } from './items';
 import { blockAtlas, faceTile, itemIcon, itemSprite, tileUV } from './textures';
 
 const blockMaterial = new THREE.MeshBasicMaterial({ map: blockAtlas, vertexColors: true });
+const glassMaterial = new THREE.MeshBasicMaterial({ map: blockAtlas, vertexColors: true, alphaTest: .5 });
 const blockGeometries = new Map<number, THREE.BoxGeometry>();
 const voxelMaterial = new THREE.MeshBasicMaterial({ vertexColors: true });
 const voxelGeometries = new Map<number, THREE.BufferGeometry>();
@@ -94,7 +95,7 @@ export function itemModel(id: number): THREE.Mesh {
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     blockGeometries.set(id, geometry);
   }
-  return new THREE.Mesh(geometry, blockMaterial);
+  return new THREE.Mesh(geometry, id === GLASS ? glassMaterial : blockMaterial);
 }
 
 export function heldBowModel() {

@@ -1,9 +1,11 @@
-import { FURNACE } from './block-ids';
-import { COAL, IRON_INGOT, LOG, PLANKS, RAW_IRON, STICK, RAW_BOAR, COOKED_BOAR, RAW_BIRD, COOKED_BIRD, emptySlots, items, readSlots, type Slots } from './items';
+import { FURNACE, GLASS, SMOOTH_STONE } from './block-ids';
+import { COBBLESTONE, COAL, IRON_INGOT, LOG, PLANKS, RAW_IRON, STICK, RAW_BOAR, COOKED_BOAR, RAW_BIRD, COOKED_BIRD, emptySlots, items, readSlots, type Slots } from './items';
 import type { World } from './world';
 
 type Cell = [number, number, number];
 const recipes: Record<number, { result: number; seconds: number }> = {
+  4: { result: GLASS, seconds: 3 },
+  [COBBLESTONE]: { result: SMOOTH_STONE, seconds: 3.5 },
   [RAW_IRON]: { result: IRON_INGOT, seconds: 4 },
   [RAW_BOAR]: { result: COOKED_BOAR, seconds: 3.5 },
   [RAW_BIRD]: { result: COOKED_BIRD, seconds: 3 },

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, isCrop, isFarmland } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, GLASS, SMOOTH_STONE, STONE_BRICKS, SANDSTONE, POLISHED_BASALT, PARQUET, GRAVEL_TILES, isCrop, isFarmland } from './block-ids';
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
@@ -8,7 +8,7 @@ import { Chests } from './chests';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, STONE_HOE, SEEDS, foodPoints, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, STONE_HOE, SEEDS, axes, shovels, LOG, PLANKS, foodPoints, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -38,6 +38,8 @@ const MAX_HEALTH = 20;
 // Base breaking time in seconds, indexed by block ID.
 const breakTimes = [0, .6, .5, 3.6, .45, 1.2, .28, 0, .32, 0, .9, 1, 4.2];
 const pickaxeTier: Record<number, number> = { [WOODEN_PICKAXE]: 1, [STONE_PICKAXE]: 2, [IRON_PICKAXE]: 3, [DIAMOND_PICKAXE]: 4 };
+const woodBlocks = [LOG, PLANKS, WORKBENCH, CHEST, PARQUET];
+const looseBlocks = [1, 2, 4, 8, DUNE, GRAVEL];
 const rock: Record<number, { drop: number; tier: number; time: number }> = {
   3: { drop: COBBLESTONE, tier: 1, time: 3.6 },
   [COBBLESTONE]: { drop: COBBLESTONE, tier: 1, time: 4.2 },
@@ -53,6 +55,11 @@ const rock: Record<number, { drop: number; tier: number; time: number }> = {
   [CITADEL_BRICK]: { drop: CITADEL_BRICK, tier: 1, time: 3.8 },
   [FORTRESS_BRICK]: { drop: FORTRESS_BRICK, tier: 1, time: 4.2 },
   [BASALT]: { drop: BASALT, tier: 1, time: 4.1 },
+  [SMOOTH_STONE]: { drop: SMOOTH_STONE, tier: 1, time: 3 },
+  [STONE_BRICKS]: { drop: STONE_BRICKS, tier: 1, time: 3.5 },
+  [SANDSTONE]: { drop: SANDSTONE, tier: 1, time: 2 },
+  [POLISHED_BASALT]: { drop: POLISHED_BASALT, tier: 1, time: 4 },
+  [GRAVEL_TILES]: { drop: GRAVEL_TILES, tier: 1, time: 2.8 },
   [FURNACE]: { drop: FURNACE, tier: 1, time: 4.2 },
 };
 
@@ -746,8 +753,11 @@ function start() {
     const tool = inventory[selected]?.id;
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
-    const normalDuration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
-      block === CHEST ? .85 : block === GRAVEL ? .65 : block === TORCH || isCrop(block) ? .16 : isFarmland(block) ? .5 : breakTimes[block];
+    const specialistTier = woodBlocks.includes(block) ? axes.indexOf(tool ?? 0) :
+      looseBlocks.includes(block) || isFarmland(block) ? shovels.indexOf(tool ?? 0) : -1;
+    const baseDuration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
+      block === GLASS ? .34 : block === PARQUET ? 1 : block === CHEST ? .85 : block === GRAVEL ? .65 : block === TORCH || isCrop(block) ? .16 : isFarmland(block) ? .5 : breakTimes[block];
+    const normalDuration = baseDuration * ([.55, .38, .25][specialistTier] ?? 1);
     const duration = creative && normalDuration ? .055 : normalDuration;
     if (!duration) {
       resetMining();
@@ -764,7 +774,7 @@ function start() {
     cracks.show(hit, mining.seconds / duration);
     if (mining.seconds < duration) return;
 
-    const drop = creative ? 0 : mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
+    const drop = creative || block === GLASS ? 0 : mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
       block === GRAVEL && Math.random() < .28 ? FLINT : isCrop(block) ? 0 : isFarmland(block) ? 2 : block;
     const portalEdits = block === OBSIDIAN ? portalsBrokenBy(world, hit) : [];
     const edits: Edit[] = [[...hit, 0], ...portalEdits];

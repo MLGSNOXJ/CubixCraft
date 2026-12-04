@@ -336,3 +336,13 @@ progress::-moz-progress-bar { background: var(--progress-fill, #b8cb83); }
   position: absolute; left: 50%; top: calc(50% + 33px); transform: translateX(-50%);
   width: 85px; height: 6px;
 }
+
+#recipe-book { margin-top: 12px; }
+#recipe-book summary { cursor: pointer; font-weight: bold; }
+.recipe-filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 8px 0; }
+#recipe-search { max-width: 175px; padding: 4px; font: inherit; }
+#recipe-list { display: grid; gap: 4px; max-height: 165px; overflow: auto; }
+.recipe-entry { display: flex; align-items: center; gap: 8px; padding: 5px 8px; text-align: left; }
+.recipe-entry img { width: 25px; height: 25px; image-rendering: pixelated; }
+.recipe-entry strong, .recipe-entry small { display: block; }
+.recipe-entry.recipe-missing small { color: #e7b6a7; }

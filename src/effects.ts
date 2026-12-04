@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TORCH } from './block-ids';
-import { BOW, DIAMOND_PICKAXE, IRON_PICKAXE, IRON_SWORD, STONE_HOE, STONE_PICKAXE, STONE_SWORD, WOODEN_PICKAXE, items } from './items';
+import { BOW, DIAMOND_PICKAXE, IRON_PICKAXE, IRON_SWORD, STONE_HOE, STONE_PICKAXE, STONE_SWORD, WOODEN_PICKAXE, axes, shovels, items } from './items';
 import { heldBowModel, itemModel } from './item-models';
 
 const fractures = [
@@ -156,7 +156,7 @@ export class FirstPersonHand {
       if (id) {
         this.held = id === BOW ? this.bow.group : itemModel(id);
         const block = items[id].placeable && id !== TORCH;
-        const pickaxe = [WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, STONE_HOE].includes(id);
+        const pickaxe = [WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, STONE_HOE, ...axes, ...shovels].includes(id);
         const sword = id === STONE_SWORD || id === IRON_SWORD;
         const handle = new THREE.Vector3();
         if (block) {

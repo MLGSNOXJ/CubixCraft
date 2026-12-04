@@ -11,7 +11,7 @@ export class TorchLight {
   private lastCell = '';
   readonly material = new THREE.MeshBasicMaterial({ vertexColors: true, map: blockAtlas });
 
-  readonly plantMaterial = new THREE.MeshBasicMaterial({
+  readonly cutoutMaterial = new THREE.MeshBasicMaterial({
     vertexColors: true, map: blockAtlas, alphaTest: .5, side: THREE.DoubleSide,
   });
 
@@ -27,7 +27,7 @@ export class TorchLight {
   });
 
   constructor() {
-    this.material.onBeforeCompile = this.waterMaterial.onBeforeCompile = this.plantMaterial.onBeforeCompile = shader => {
+    this.material.onBeforeCompile = this.waterMaterial.onBeforeCompile = this.cutoutMaterial.onBeforeCompile = shader => {
       shader.uniforms.daylight = this.daylight;
       shader.uniforms.torchLights = { value: this.lights };
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `

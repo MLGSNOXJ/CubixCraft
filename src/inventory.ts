@@ -1,12 +1,13 @@
 import { bindings, keyCode } from './controls';
 import { audio } from './audio';
 import { acceptsFurnaceItem, furnaceDuration, type Furnace } from './furnace';
+import { fillRecipe, ingredientCounts, recipeLayout } from './recipe-book';
 import { itemIcon } from './textures';
 import { COAL_ORE, DIAMOND_ORE, FINAL_GATE, FINAL_SOCKET, FURNACE, IRON_ORE, LAVA, OBSIDIAN, PORTAL, SEALED_SOCKET, TORCH, WATER, isCrop, isFarmland } from './block-ids';
 import {
   ARROW, BOW, BUCKET, DIAMOND_PICKAXE, FIRESTARTER, IRON_PICKAXE, IRON_SWORD, LAVA_BUCKET,
   STONE_HOE, STONE_PICKAXE, STONE_SWORD, WATER_BUCKET, WOODEN_PICKAXE, WORKBENCH,
-  foodPoints, items, matchRecipe, store, type Slots, type Stack,
+  axes, shovels, foodPoints, items, matchRecipe, recipes, store, type Slots, type Stack,
 } from './items';
 
 const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Оружие', 'Жидкости', 'Еда', 'Материалы'] as const;
@@ -17,7 +18,7 @@ function categoryOf(id: number): Category {
   if ([WATER, BUCKET, WATER_BUCKET, LAVA_BUCKET].includes(id)) return 'Жидкости';
   if ([COAL_ORE, IRON_ORE, DIAMOND_ORE, OBSIDIAN].includes(id)) return 'Руды';
   if ([ARROW, BOW, STONE_SWORD, IRON_SWORD].includes(id)) return 'Оружие';
-  if ([WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, FIRESTARTER, FURNACE, WORKBENCH, TORCH, STONE_HOE].includes(id)) return 'Инструменты';
+  if ([WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, FIRESTARTER, FURNACE, WORKBENCH, TORCH, STONE_HOE, ...axes, ...shovels].includes(id)) return 'Инструменты';
   return items[id].placeable ? 'Блоки' : 'Материалы';
 }
 
@@ -49,6 +50,11 @@ export class InventoryPanel {
   private chestGrid = document.querySelector<HTMLElement>('#chest-grid')!;
   private creativeTabs = document.querySelector<HTMLElement>('#creative-tabs')!;
   private chest?: Slots;
+  private recipeBook = document.querySelector<HTMLDetailsElement>('#recipe-book')!;
+  private recipeSearch = document.querySelector<HTMLInputElement>('#recipe-search')!;
+  private recipeAvailable = document.querySelector<HTMLInputElement>('#recipe-available')!;
+  private recipeList = document.querySelector<HTMLElement>('#recipe-list')!;
+  private recipeEmpty = document.querySelector<HTMLElement>('#recipe-empty')!;
   private craftGrid = document.querySelector<HTMLElement>('#craft-grid')!;
   private inventoryGrid = document.querySelector<HTMLElement>('#storage-grid')!;
   private quickGrid = document.querySelector<HTMLElement>('#quick-grid')!;
@@ -87,6 +93,9 @@ export class InventoryPanel {
     private selectedSlot = () => 0,
   ) {
     document.querySelector('#inventory-close')!.addEventListener('click', close);
+    this.recipeBook.addEventListener('toggle', () => this.renderRecipes());
+    this.recipeSearch.addEventListener('input', () => this.renderRecipes());
+    this.recipeAvailable.addEventListener('change', () => this.renderRecipes());
     this.output.addEventListener('click', () => this.craft());
     this.root.addEventListener('contextmenu', event => event.preventDefault());
     this.root.addEventListener('pointermove', event => {
@@ -111,7 +120,7 @@ export class InventoryPanel {
       });
     }
     this.root.addEventListener('keydown', event => {
-      if (event.target === this.search) return;
+      if (event.target === this.search || event.target === this.recipeSearch) return;
       if (keyCode(event.code) !== bindings.drop || event.repeat) return;
       const hovered = this.hoveredSlot();
       const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
@@ -148,6 +157,7 @@ export class InventoryPanel {
   open(size: 2 | 3, furnace?: Furnace, chest?: Slots) {
     this.chest = chest;
     this.craftStation.hidden = !!chest;
+    this.recipeBook.hidden = !!(chest || furnace);
     this.chestStorage.hidden = !chest;
     this.creativeTabs.hidden = !this.creative || !!chest;
     this.furnace = furnace;
@@ -182,6 +192,7 @@ export class InventoryPanel {
     this.catalogButton.setAttribute('aria-pressed', String(show));
     this.bagButton.setAttribute('aria-pressed', String(!show));
     if (show) this.drawCatalog();
+    else this.renderRecipes();
   }
 
   private drawCatalog() {
@@ -237,6 +248,61 @@ export class InventoryPanel {
     this.output.disabled = !result;
     drawStack(this.cursor, this.hand[0], '');
     this.updatePointer();
+    this.renderRecipes();
+  }
+
+  private renderRecipes() {
+    if (!this.visible || this.recipeBook.hidden || !this.recipeBook.open || this.bag.hidden) return;
+    const counts = new Map<number, number>();
+    for (const stack of this.inventory) {
+      if (stack) counts.set(stack.id, (counts.get(stack.id) ?? 0) + stack.count);
+    }
+    const query = this.recipeSearch.value.trim().toLocaleLowerCase('ru');
+    const focused = this.recipeList.contains(document.activeElement) ?
+      (document.activeElement as HTMLElement).dataset.recipe : undefined;
+    this.recipeList.replaceChildren();
+    for (const [index, recipe] of recipes.entries()) {
+      const layout = recipeLayout(recipe, this.size);
+      const { id, count } = recipe.result;
+      const name = items[id].name;
+      if (!layout || !name.toLocaleLowerCase('ru').includes(query)) continue;
+      const ingredients = [...ingredientCounts(layout)];
+      const available = ingredients.every(([id, count]) => (counts.get(id) ?? 0) >= count);
+      if (this.recipeAvailable.checked && !available) continue;
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary recipe-entry';
+      button.dataset.recipe = String(index);
+      const icon = document.createElement('img');
+      icon.src = itemIcon(id);
+      icon.alt = '';
+      const label = document.createElement('span');
+      const title = document.createElement('strong');
+      title.textContent = count > 1 ? `${name} × ${count}` : name;
+      const materials = document.createElement('small');
+      materials.textContent = ingredients.map(([id, count]) => `${items[id].name} × ${count}`).join(', ');
+      label.append(title, materials);
+      button.append(icon, label);
+      button.classList.toggle('recipe-missing', !available);
+      button.addEventListener('click', () => {
+        if (this.grid.some(Boolean) || this.hand[0]) {
+          this.feedback.textContent = 'Освободи сетку крафта и курсор перед заполнением.';
+          return;
+        }
+        if (!fillRecipe(layout, this.inventory, this.grid)) {
+          this.feedback.textContent = 'Для этого рецепта не хватает материалов.';
+          return;
+        }
+        this.feedback.textContent = 'Ингредиенты разложены. Забери предмет из ячейки результата.';
+        this.onChange();
+        this.render();
+        this.output.focus();
+      });
+      this.recipeList.append(button);
+      if (button.dataset.recipe === focused) button.focus({ preventScroll: true });
+    }
+    this.recipeEmpty.hidden = this.recipeList.childElementCount > 0;
   }
 
   private renderSlots(parent: HTMLElement, slots: Slots, start: number, end: number, label: string) {
@@ -309,7 +375,7 @@ export class InventoryPanel {
     const held = this.hand[0];
     const slot = slots[index];
     if (held && slots === this.furnace?.slots && !acceptsFurnaceItem(index, held.id)) {
-      this.feedback.textContent = index === 0 ? 'Сюда кладут необработанное железо или сырое мясо.' : 'Сюда кладут уголь, брёвна, доски или палочки.';
+      this.feedback.textContent = index === 0 ? 'Сюда кладут руду, сырое мясо, песок или булыжник.' : 'Сюда кладут уголь, брёвна, доски или палочки.';
       return;
     }
     if (!held && slot) {
