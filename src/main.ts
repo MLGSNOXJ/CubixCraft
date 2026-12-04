@@ -10,6 +10,8 @@ import {
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
+import { Daylight, DAY_SECONDS, dayClock, isNight, readDayTime } from './daylight';
+import { NightWalkers, WALKER_HEALTH, type SavedWalker } from './night-walkers';
 import { Arrows } from './arrows';
 import { FinalBattle, type SavedBattle } from './final-battle';
 import { ISLAND_SPAWN } from './island';
@@ -55,6 +57,7 @@ interface RealmSave {
   furnaces?: [string, Furnace][];
   guardians?: SavedGuardian[];
   shadows?: SavedShadow[];
+  walkers?: SavedWalker[];
   battle?: SavedBattle;
 }
 
@@ -70,7 +73,8 @@ interface Save extends RealmSave {
   hand: Slots;
   health: number;
   flying?: boolean;
-  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'void' | 'dragon';
+  dayTime?: number;
+  deathCause?: 'lava' | 'fall' | 'guardian' | 'shadow' | 'walker' | 'void' | 'dragon';
   position: [number, number, number];
   rotation: [number, number];
   selected: number;
@@ -140,6 +144,7 @@ function loadRealm(realm: Realm, data?: RealmSave) {
   return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops,
     guardians: new Guardians(scene, world, drops, data?.guardians),
     shadows: new Shadows(scene, world, drops, data?.shadows),
+    walkers: new NightWalkers(scene, world, drops, data?.walkers),
     battle: new FinalBattle(scene, world, drops, data?.battle), arrows: new Arrows(scene, world) };
 }
 
@@ -148,8 +153,10 @@ const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('de
 let realm: Realm = saved?.realm === 'depths' || saved?.realm === 'island' ? saved.realm : 'overworld';
 let islandReturn = saved?.islandReturn?.length === 3 && saved.islandReturn.every(Number.isSafeInteger) ?
   saved.islandReturn : undefined;
-let { scene, world, furnaces, drops, guardians, shadows, battle, arrows } = realms[realm];
+let { scene, world, furnaces, drops, guardians, shadows, walkers, battle, arrows } = realms[realm];
 const surfaceWorld = realms.overworld.world;
+const daylight = new Daylight(realms.overworld.scene);
+let dayTime = readDayTime(saved?.dayTime);
 const gateLinks = new Map<string, Gate>();
 if (Array.isArray(saved?.links)) {
   for (const entry of saved.links) {
@@ -181,7 +188,7 @@ let flying = creative && saved?.flying === true;
 let grounded = false;
 let fallPeak = player.y;
 let health = creative ? MAX_HEALTH : saved?.health ?? MAX_HEALTH;
-let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
+let deathCause: NonNullable<Save['deathCause']> = saved?.deathCause === 'lava' || saved?.deathCause === 'guardian' || saved?.deathCause === 'shadow' || saved?.deathCause === 'walker' || saved?.deathCause === 'void' || saved?.deathCause === 'dragon'
   ? saved.deathCause : 'fall';
 let lavaCooldown = 0;
 let stepDistance = 0;
@@ -254,11 +261,11 @@ function save() {
   }
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
     edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
-    shadows: state.shadows.serialize(), battle: state.battle.serialize(),
+    shadows: state.shadows.serialize(), walkers: state.walkers.serialize(), battle: state.battle.serialize(),
   });
   const snapshot: Save = {
     ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
-    inventory, personal, bench, hand, health, flying, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
+    inventory, personal, bench, hand, health, flying, dayTime, deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -460,9 +467,9 @@ function start() {
       if (!enemy) return false;
       guardians.hit(enemy, damage);
     } else {
-      const enemy = shadows.aim(ray, range);
+      const enemy = aimSurfaceEnemy(ray, range);
       if (!enemy) return false;
-      shadows.hit(enemy, damage);
+      enemy.hit(damage);
     }
     dirty = true;
     save();
@@ -474,6 +481,17 @@ function start() {
   const seekerDistance = document.querySelector<HTMLElement>('#seeker-distance')!;
   let guidingUntil = 0;
 
+  function aimSurfaceEnemy(ray: THREE.Ray, range: number) {
+    const shadow = shadows.aim(ray, range);
+    const walker = walkers.aim(ray, range);
+    if (walker && (!shadow || ray.origin.distanceToSquared(walker.position) < ray.origin.distanceToSquared(shadow.position))) {
+      return { label: 'Каменный бродяга', health: walker.health, max: WALKER_HEALTH,
+        hit: (damage: number) => walkers.hit(walker, damage) };
+    }
+    return shadow && { label: 'Странник Тени', health: shadow.health, max: 20,
+      hit: (damage: number) => shadows.hit(shadow, damage) };
+  }
+
   function aimAtEnemy() {
     combatRay.origin.copy(camera.position);
     camera.getWorldDirection(combatRay.direction);
@@ -482,9 +500,7 @@ function start() {
       return enemy && { label: 'Угольный страж', health: enemy.health, max: 16,
         hit: (damage: number) => guardians.hit(enemy, damage) };
     }
-    const enemy = shadows.aim(combatRay, 3.35);
-    return enemy && { label: 'Странник Тени', health: enemy.health, max: 20,
-      hit: (damage: number) => shadows.hit(enemy, damage) };
+    if (realm === 'overworld') return aimSurfaceEnemy(combatRay, 3.35);
   }
 
   function updateSeeker(time: number) {
@@ -508,7 +524,7 @@ function start() {
     cancelBow();
     realm = destination;
     guidingUntil = 0;
-    ({ scene, world, furnaces, drops, guardians, shadows, battle, arrows } = realms[realm]);
+    ({ scene, world, furnaces, drops, guardians, shadows, walkers, battle, arrows } = realms[realm]);
     scene.add(outline);
     cracks.attach(scene);
     fragments.attach(scene);
@@ -716,13 +732,16 @@ function start() {
     running = false;
     keys.clear();
     endMining();
-    description.textContent = deathCause === 'lava'
-      ? 'Лава оказалась слишком горячей. Можно вернуться в мир.'
-      : deathCause === 'guardian' ? 'Тебя одолел Угольный страж. Можно вернуться в мир.'
-        : deathCause === 'shadow' ? 'Тебя одолел Странник Тени. Можно вернуться в мир.'
-          : deathCause === 'dragon' ? 'Тебя одолел Стеклокрыл. Можно вернуться в мир.'
-            : deathCause === 'void' ? 'Ты упал за край острова. Можно вернуться в мир.'
-          : 'Ты погиб от падения. Можно вернуться в мир.';
+    const deathMessages: Record<NonNullable<Save['deathCause']>, string> = {
+      lava: 'Лава оказалась слишком горячей.',
+      guardian: 'Тебя одолел Угольный страж.',
+      shadow: 'Тебя одолел Странник Тени.',
+      walker: 'Тебя одолел Каменный бродяга.',
+      dragon: 'Тебя одолел Стеклокрыл.',
+      void: 'Ты упал за край острова.',
+      fall: 'Ты погиб от падения.',
+    };
+    description.textContent = `${deathMessages[deathCause]} Можно вернуться в мир.`;
     guardians.clearProjectiles();
     battle.clearHazards();
     cancelBow();
@@ -1103,6 +1122,13 @@ function start() {
           }
         })) dirty = true;
         if (realm === 'overworld') {
+          if (!document.hidden) {
+            dayTime = (dayTime + Math.min(elapsed, .25)) % DAY_SECONDS;
+            dirty = true;
+          }
+          if (walkers.tick(player, delta, time / 1000, isNight(dayTime), () => {
+            if (health) hurt(3, 'walker');
+          })) dirty = true;
           camera.getWorldDirection(combatRay.direction);
           combatRay.origin.copy(player);
           combatRay.origin.y += EYE;
@@ -1125,6 +1151,14 @@ function start() {
     camera.position.copy(player);
     camera.position.y += EYE;
     updateWaterView();
+    if (realm === 'overworld') {
+      daylight.update(dayTime, camera.position, !underwater);
+      world.setDaylight(daylight.light);
+      if (!underwater) {
+        scene.background = daylight.color;
+        fog.color.copy(daylight.color);
+      }
+    }
     camera.rotation.set(pitch, yaw, 0);
     updateSeeker(time);
     updateBattle();
@@ -1139,7 +1173,8 @@ function start() {
     if (aimed) outline.position.set(...aimed.hit).addScalar(.5);
     const x = Math.floor(player.x);
     const z = Math.floor(player.z);
-    const label = `${creative ? (flying ? 'Креатив · Полёт · ' : 'Креатив · ') : ''}${realm === 'depths' ? 'Глубины · ' : ''}${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}`;
+    const clock = realm === 'overworld' ? ` · ${dayClock(dayTime)}` : '';
+    const label = `${creative ? (flying ? 'Креатив · Полёт · ' : 'Креатив · ') : ''}${realm === 'depths' ? 'Глубины · ' : ''}${world.column(x, z).biome} · ${x} / ${Math.floor(player.y)} / ${z}${clock}`;
     if (status.textContent !== label) status.textContent = label;
     if (gameplayHint.textContent && time > hintUntil) gameplayHint.textContent = '';
     const { changed, pickedUp } = drops.tick(player, inventory, delta, running, time / 1000);

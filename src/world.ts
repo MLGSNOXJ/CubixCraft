@@ -257,6 +257,9 @@ export class World {
     return result;
   }
 
+  setDaylight(light: number) { this.torchLight.daylight.value = light; }
+  nearTorch(x: number, y: number, z: number) { return this.torchLight.nearTorch(x, y, z); }
+
   stream(player: THREE.Vector3, radius = 2) {
     if (this.realm === 'island' && !this.center) {
       // Draw the small arena as a whole before the first frame after the portal.
@@ -356,7 +359,7 @@ export class World {
             const tint = shade * (.86 + variation * .22);
             const tile = faceTile(id, dy);
             const cover = this.column(x + dx, z + dz).height - y - dy;
-            const sky = id === TORCH || id === LAVA || id === PORTAL || id === FINAL_GATE ? 1 :
+            const sky = id === TORCH || id === LAVA || id === PORTAL || id === FINAL_GATE ? 1.1 :
               this.realm === 'depths' ? .46 : THREE.MathUtils.clamp(1.18 - cover * .19, .13, 1);
             const offset = positions.length / 3;
             corners.forEach(([vx, vy, vz], corner) => {
