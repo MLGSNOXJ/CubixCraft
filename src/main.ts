@@ -3,6 +3,7 @@ import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN,
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
+import { armorPiece, armorProtection, armorSlots, remainingHealth } from './armor';
 import { Farms, type SavedFarm } from './farms';
 import { Chests } from './chests';
 import { Furnaces, type Furnace } from './furnace';
@@ -83,6 +84,7 @@ interface Save extends RealmSave {
   islandReturn?: Cell;
   links?: [string, Gate][];
   inventory: Slots;
+  equipment?: Slots;
   personal: Slots;
   bench: Slots;
   hand: Slots;
@@ -110,7 +112,7 @@ function readSave(): Save | undefined {
       return { ...save, inventory, personal: readSlots(save.personal, 4) ?? emptySlots(4),
         bench: readSlots(save.bench, 9) ?? emptySlots(9),
         hand: readSlots(save.hand, 1) ?? emptySlots(1),
-        health: Number.isInteger(save.health) ? THREE.MathUtils.clamp(save.health, 0, MAX_HEALTH) : MAX_HEALTH };
+        health: Number.isFinite(save.health) ? THREE.MathUtils.clamp(save.health, 0, MAX_HEALTH) : MAX_HEALTH };
     }
     if (save.bar?.length !== 9 || !Array.isArray(save.counts)) return;
     const migrated = emptySlots(36);
@@ -213,6 +215,15 @@ let lavaCooldown = 0;
 let stepDistance = 0;
 let selected = saved?.selected ?? 0;
 const inventory = saved?.inventory ?? emptySlots(36);
+const equipment = (readSlots(saved?.equipment, armorSlots.length) ?? emptySlots(armorSlots.length))
+  .map((stack, index) => stack && armorPiece(stack.id)?.slot === index ? stack : null);
+const armorMeter = document.querySelector<HTMLElement>('#armor-meter')!;
+function renderArmor() {
+  const protection = armorProtection(equipment);
+  armorMeter.hidden = creative || !protection;
+  armorMeter.textContent = `Броня ${protection}%`;
+}
+renderArmor();
 const personal = saved?.personal ?? emptySlots(4);
 const bench = saved?.bench ?? emptySlots(9);
 const hand = saved?.hand ?? emptySlots(1);
@@ -248,10 +259,10 @@ document.querySelector<HTMLElement>('#creative-controls')!.hidden = !creative;
 function renderHealth() {
   healthMeter.setAttribute('aria-valuenow', String(health));
   hearts.forEach((heart, index) => {
-    const fill = Math.max(0, Math.min(2, health - index * 2));
+    const fill = Math.max(0, Math.min(2, Math.ceil(health) - index * 2));
     heart.dataset.fill = String(fill);
   });
-  healthLabel.textContent = `${health} / ${MAX_HEALTH} ОЗ`;
+  healthLabel.textContent = `${health.toLocaleString('ru')} / ${MAX_HEALTH} ОЗ`;
 }
 renderHealth();
 const gameplayHint = document.querySelector<HTMLElement>('#gameplay-hint')!;
@@ -306,7 +317,7 @@ function save() {
   });
   const snapshot: Save = {
     ...snapshotOf(realms.overworld), farms: farms.serialize(), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
-    inventory, personal, bench, hand, health, flying, dayTime, nutrition: nutrition.serialize(), deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
+    inventory, equipment, personal, bench, hand, health, flying, dayTime, nutrition: nutrition.serialize(), deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(snapshot));
@@ -382,7 +393,7 @@ function move(axis: 'x' | 'y' | 'z', distance: number) {
 
 function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
   if (creative) return;
-  health = Math.max(0, health - amount);
+  health = remainingHealth(health, amount, cause, armorProtection(equipment));
   deathCause = cause;
   audio.play(cause === 'lava' || cause === 'guardian' ? 'ember' : 'hurt');
   renderHealth();
@@ -846,8 +857,9 @@ function start() {
     }
   }
 
-  const panel = new InventoryPanel(inventory, personal, bench, hand, () => {
+  const panel = new InventoryPanel(inventory, personal, bench, hand, equipment, () => {
     renderBar();
+    renderArmor();
     dirty = true;
     save();
   }, closeInventory, throwItem, creative, () => selected);
@@ -1293,7 +1305,7 @@ function start() {
           if (prior !== nutrition.fullness) renderHunger();
           dirty = true;
           if (effect === 'heal') {
-            health = Math.min(MAX_HEALTH, health + 1);
+            health = Math.min(MAX_HEALTH, Math.round((health + 1) * 100) / 100);
             renderHealth();
           } else if (effect === 'starve') hurt(1, 'hunger');
           if (health) tickEating(time);

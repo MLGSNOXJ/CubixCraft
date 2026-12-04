@@ -346,3 +346,16 @@ progress::-moz-progress-bar { background: var(--progress-fill, #b8cb83); }
 .recipe-entry img { width: 25px; height: 25px; image-rendering: pixelated; }
 .recipe-entry strong, .recipe-entry small { display: block; }
 .recipe-entry.recipe-missing small { color: #e7b6a7; }
+
+#armor-meter {
+  width: max-content;
+  margin: 0 auto 4px;
+  padding: 3px 8px;
+  color: #b3efe4;
+  background: #192f32e8;
+  border: 1px solid #6e9a96;
+  font: .9rem var(--pixel);
+}
+#equipment-grid { --columns: 4; }
+#equipment-grid .slot-placeholder { font-size: .59rem; }
+#equipment-protection { margin-top: 5px; }

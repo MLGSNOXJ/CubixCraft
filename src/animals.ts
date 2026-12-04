@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIDE } from './armor';
 import { clearSight } from './combat';
 import { FEATHER, RAW_BIRD, RAW_BOAR } from './items';
 import type { GroundItems } from './drops';
@@ -165,7 +166,8 @@ export class Animals {
     const location = animal.position.clone().add(new THREE.Vector3(0, .45, 0));
     this.drops.spawn({ id: profile.food, count: profile.count }, location,
       new THREE.Vector3(.26, 1.35, 0), .28);
-    if (animal.species === 'bird') this.drops.spawn({ id: FEATHER, count: 1 }, location.clone(),
+    const material = animal.species === 'bird' ? { id: FEATHER, count: 1 } : { id: HIDE, count: 2 };
+    this.drops.spawn(material, location.clone(),
       new THREE.Vector3(-.26, 1.25, 0), .28);
   }
 

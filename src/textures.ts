@@ -1,3 +1,4 @@
+import { HIDE, armorId, armorSets } from './armor';
 import * as THREE from 'three';
 import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, GLASS, SMOOTH_STONE, GRAVEL_TILES, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
 
@@ -469,6 +470,29 @@ for (const [tier, colors] of [
     }
     registerIcon((shovel ? 83 : 80) + tier, tool);
   }
+}
+
+const hide = canvas(TILE, TILE);
+pixels(hide, [[5, 2, 6, 12, '#7b513c'], [3, 4, 10, 8, '#7b513c'], [4, 5, 8, 6, '#bd865e'],
+  [5, 3, 5, 9, '#ac7657'], [6, 4, 4, 2, '#d3a279'], [7, 9, 3, 1, '#d3a279']]);
+registerIcon(HIDE, hide);
+
+for (const [tier, { colors: [dark, base, light] }] of armorSets.entries()) {
+  const designs: Pixel[][] = [
+    [[3, 3, 10, 10, dark], [2, 6, 12, 4, dark], [4, 4, 8, 5, base],
+      [4, 4, 8, 1, light], [6, 9, 4, 4, '#26383f'], [3, 8, 2, 3, base], [11, 8, 2, 3, base]],
+    [[2, 3, 12, 6, dark], [4, 6, 8, 8, dark], [5, 5, 6, 8, base],
+      [2, 4, 3, 3, light], [11, 4, 3, 3, light], [6, 7, 4, 2, light]],
+    [[3, 3, 10, 5, dark], [3, 7, 4, 7, dark], [9, 7, 4, 7, dark],
+      [4, 4, 8, 3, base], [4, 7, 2, 5, base], [10, 7, 2, 5, base], [4, 4, 8, 1, light]],
+    [[3, 4, 4, 8, dark], [9, 4, 4, 8, dark], [2, 10, 5, 4, dark], [9, 10, 5, 4, dark],
+      [4, 5, 2, 7, base], [10, 5, 2, 7, base], [2, 11, 4, 1, light], [10, 11, 4, 1, light]],
+  ];
+  designs.forEach((marks, slot) => {
+    const icon = canvas(TILE, TILE);
+    pixels(icon, marks);
+    registerIcon(armorId(tier, slot), icon);
+  });
 }
 
 export function itemIcon(id: number) {

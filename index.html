@@ -7,7 +7,7 @@
     <div id="status"></div>
     <div id="battle-panel" hidden><span id="battle-text"></span><progress id="battle-meter" max="96" value="96" aria-label="Здоровье Стеклокрыла"></progress></div>
     <progress id="food-meter" max="1" value="0" aria-label="Приём пищи" hidden></progress><progress id="bow-meter" max="1" value="0" aria-label="Натяжение лука" hidden></progress><div id="enemy-label"></div><div id="seeker" hidden><span id="seeker-arrow" aria-hidden="true">▲</span><span id="seeker-distance"></span></div><progress id="portal-meter" max="1.25" value="0" aria-label="Переход через портал" hidden></progress><div id="aim" aria-hidden="true"></div>
-    <div id="inventory"><div id="gameplay-hint" role="status"></div><div id="selected"></div><div id="vitals"><div id="health" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="20"><div id="health-pips" aria-hidden="true"></div><span id="health-label"></span></div><div id="hunger" role="meter" aria-label="Сытость" aria-valuemin="0" aria-valuemax="20"><div id="hunger-pips" aria-hidden="true"></div><span id="hunger-label"></span></div></div><div id="bar"></div></div>
+    <div id="inventory"><div id="gameplay-hint" role="status"></div><div id="selected"></div><div id="armor-meter" aria-label="Защита от атак" hidden></div><div id="vitals"><div id="health" role="meter" aria-label="Здоровье" aria-valuemin="0" aria-valuemax="20"><div id="health-pips" aria-hidden="true"></div><span id="health-label"></span></div><div id="hunger" role="meter" aria-label="Сытость" aria-valuemin="0" aria-valuemax="20"><div id="hunger-pips" aria-hidden="true"></div><span id="hunger-label"></span></div></div><div id="bar"></div></div>
   </div>
   <main id="title-screen" hidden>
     <div class="title-content">
@@ -89,6 +89,11 @@
         <p class="inventory-help">ЛКМ берёт стопку, ПКМ — один предмет. Shift + ЛКМ кладёт стопку в выбранный слот хотбара.</p>
       </section>
       <div id="inventory-bag">
+      <section id="equipment-panel">
+        <h3 id="equipment-label">Броня</h3>
+        <div id="equipment-grid" class="slot-grid" aria-labelledby="equipment-label"></div>
+        <p id="equipment-protection" class="inventory-help"></p>
+      </section>
       <div id="craft-station" class="craft">
         <div><h3 id="station-name">Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
         <span aria-hidden="true">→</span>

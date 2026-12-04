@@ -1,3 +1,4 @@
+import { HIDE, armorId, armorSets } from './armor';
 import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, CHEST, GLASS, SMOOTH_STONE, STONE_BRICKS, SANDSTONE, POLISHED_BASALT, PARQUET, GRAVEL_TILES } from './block-ids';
 import { blocks } from './world';
 
@@ -125,6 +126,10 @@ export const items = [
   { name: 'Деревянная лопата', color: '#dca46b', limit: 1, placeable: false },
   { name: 'Каменная лопата', color: '#84919e', limit: 1, placeable: false },
   { name: 'Железная лопата', color: '#c4d2d4', limit: 1, placeable: false },
+  { name: 'Кабанья кожа', color: '#ad7959', limit: 64, placeable: false },
+  ...armorSets.flatMap(({ names, colors }) => names.map(name => ({
+    name, color: colors[1], limit: 1, placeable: false,
+  }))),
 ];
 
 export type Stack = { id: number; count: number };
@@ -170,6 +175,12 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 export type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  ...[HIDE, IRON_INGOT, DIAMOND].flatMap((material, tier) => [
+    [[material, material, material], [material, 0, material]],
+    [[material, 0, material], [material, material, material], [material, material, material]],
+    [[material, material, material], [material, 0, material], [material, 0, material]],
+    [[material, 0, material], [material, 0, material]],
+  ].map((shaped, slot) => ({ shaped, result: { id: armorId(tier, slot), count: 1 } }))),
   ...[[SMOOTH_STONE, STONE_BRICKS], [4, SANDSTONE], [BASALT, POLISHED_BASALT],
     [GRAVEL, GRAVEL_TILES]].map(([material, id]) => ({
     shaped: [[material, material], [material, material]], result: { id, count: 4 },

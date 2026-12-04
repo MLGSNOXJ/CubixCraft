@@ -1,3 +1,4 @@
+import { armorPiece, armorProtection, armorSlots } from './armor';
 import { bindings, keyCode } from './controls';
 import { audio } from './audio';
 import { acceptsFurnaceItem, furnaceDuration, type Furnace } from './furnace';
@@ -10,10 +11,11 @@ import {
   axes, shovels, foodPoints, items, matchRecipe, recipes, store, type Slots, type Stack,
 } from './items';
 
-const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Оружие', 'Жидкости', 'Еда', 'Материалы'] as const;
+const categories = ['Все', 'Блоки', 'Руды', 'Инструменты', 'Броня', 'Оружие', 'Жидкости', 'Еда', 'Материалы'] as const;
 type Category = typeof categories[number];
 
 function categoryOf(id: number): Category {
+  if (armorPiece(id)) return 'Броня';
   if (foodPoints[id]) return 'Еда';
   if ([WATER, BUCKET, WATER_BUCKET, LAVA_BUCKET].includes(id)) return 'Жидкости';
   if ([COAL_ORE, IRON_ORE, DIAMOND_ORE, OBSIDIAN].includes(id)) return 'Руды';
@@ -50,6 +52,9 @@ export class InventoryPanel {
   private chestGrid = document.querySelector<HTMLElement>('#chest-grid')!;
   private creativeTabs = document.querySelector<HTMLElement>('#creative-tabs')!;
   private chest?: Slots;
+  private equipmentPanel = document.querySelector<HTMLElement>('#equipment-panel')!;
+  private equipmentGrid = document.querySelector<HTMLElement>('#equipment-grid')!;
+  private equipmentProtection = document.querySelector<HTMLElement>('#equipment-protection')!;
   private recipeBook = document.querySelector<HTMLDetailsElement>('#recipe-book')!;
   private recipeSearch = document.querySelector<HTMLInputElement>('#recipe-search')!;
   private recipeAvailable = document.querySelector<HTMLInputElement>('#recipe-available')!;
@@ -86,6 +91,7 @@ export class InventoryPanel {
     private personal: Slots,
     private bench: Slots,
     private hand: Slots,
+    private equipment: Slots,
     private onChange: () => void,
     close: () => void,
     private throwItem: (stack: Stack) => void,
@@ -126,7 +132,7 @@ export class InventoryPanel {
       const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
       const parent = slot?.parentElement;
       const slots = this.hand[0] ? this.hand : parent === this.craftGrid ? this.grid :
-        parent === this.chestGrid ? this.chest! : this.inventory;
+        parent === this.chestGrid ? this.chest! : parent === this.equipmentGrid ? this.equipment : this.inventory;
       const index = this.hand[0] ? 0 : Number(slot?.dataset.slot);
       const stack = slots[index];
       if (!stack) return;
@@ -157,6 +163,7 @@ export class InventoryPanel {
   open(size: 2 | 3, furnace?: Furnace, chest?: Slots) {
     this.chest = chest;
     this.craftStation.hidden = !!chest;
+    this.equipmentPanel.hidden = size !== 2 || !!(chest || furnace);
     this.recipeBook.hidden = !!(chest || furnace);
     this.chestStorage.hidden = !chest;
     this.creativeTabs.hidden = !this.creative || !!chest;
@@ -240,6 +247,10 @@ export class InventoryPanel {
     this.craftGrid.style.setProperty('--columns', String(this.size));
     if (this.chest) this.renderSlots(this.chestGrid, this.chest, 0, this.chest.length, 'Ячейка сундука');
     else this.renderSlots(this.craftGrid, this.grid, 0, this.furnace ? 2 : this.grid.length, 'Ячейка крафта');
+    if (!this.equipmentPanel.hidden) {
+      this.renderSlots(this.equipmentGrid, this.equipment, 0, armorSlots.length, 'Броня');
+      this.equipmentProtection.textContent = `Защита от атак · ${armorProtection(this.equipment)}%`;
+    }
     this.renderSlots(this.inventoryGrid, this.inventory, 9, 36, 'Ячейка инвентаря');
     this.renderSlots(this.quickGrid, this.inventory, 0, 9, 'Ячейка хотбара');
     const result = this.chest ? null : this.furnace ? this.furnace.slots[2] : matchRecipe(this.grid, this.size)?.result ?? null;
@@ -315,9 +326,10 @@ export class InventoryPanel {
       button.className = 'slot';
       button.dataset.slot = String(index);
       const furnaceSlot = slots === this.furnace?.slots;
-      const slotLabel = furnaceSlot ? (index === 0 ? 'Сырьё' : 'Топливо') : `${label} ${index - start + 1}`;
+      const equipmentSlot = slots === this.equipment;
+      const slotLabel = equipmentSlot ? armorSlots[index] : furnaceSlot ? (index === 0 ? 'Сырьё' : 'Топливо') : `${label} ${index - start + 1}`;
       drawStack(button, slots[index], slotLabel);
-      if (furnaceSlot && !slots[index]) {
+      if ((furnaceSlot || equipmentSlot) && !slots[index]) {
         const placeholder = document.createElement('span');
         placeholder.className = 'slot-placeholder';
         placeholder.textContent = slotLabel;
@@ -374,6 +386,10 @@ export class InventoryPanel {
     this.feedback.textContent = '';
     const held = this.hand[0];
     const slot = slots[index];
+    if (held && slots === this.equipment && armorPiece(held.id)?.slot !== index) {
+      this.feedback.textContent = `Этот предмет не подходит в слот «${armorSlots[index]}».`;
+      return;
+    }
     if (held && slots === this.furnace?.slots && !acceptsFurnaceItem(index, held.id)) {
       this.feedback.textContent = index === 0 ? 'Сюда кладут руду, сырое мясо, песок или булыжник.' : 'Сюда кладут уголь, брёвна, доски или палочки.';
       return;
