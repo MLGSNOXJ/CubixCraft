@@ -2,10 +2,10 @@ import { bindings, keyCode } from './controls';
 import { audio } from './audio';
 import { acceptsFurnaceItem, furnaceDuration, type Furnace } from './furnace';
 import { itemIcon } from './textures';
-import { COAL_ORE, DIAMOND_ORE, FINAL_GATE, FINAL_SOCKET, FURNACE, IRON_ORE, LAVA, OBSIDIAN, PORTAL, SEALED_SOCKET, TORCH, WATER } from './block-ids';
+import { COAL_ORE, DIAMOND_ORE, FINAL_GATE, FINAL_SOCKET, FURNACE, IRON_ORE, LAVA, OBSIDIAN, PORTAL, SEALED_SOCKET, TORCH, WATER, isCrop, isFarmland } from './block-ids';
 import {
   ARROW, BOW, BUCKET, DIAMOND_PICKAXE, FIRESTARTER, IRON_PICKAXE, IRON_SWORD, LAVA_BUCKET,
-  STONE_PICKAXE, STONE_SWORD, WATER_BUCKET, WOODEN_PICKAXE, WORKBENCH,
+  STONE_HOE, STONE_PICKAXE, STONE_SWORD, WATER_BUCKET, WOODEN_PICKAXE, WORKBENCH,
   foodPoints, items, matchRecipe, store, type Slots, type Stack,
 } from './items';
 
@@ -17,12 +17,12 @@ function categoryOf(id: number): Category {
   if ([WATER, BUCKET, WATER_BUCKET, LAVA_BUCKET].includes(id)) return 'Жидкости';
   if ([COAL_ORE, IRON_ORE, DIAMOND_ORE, OBSIDIAN].includes(id)) return 'Руды';
   if ([ARROW, BOW, STONE_SWORD, IRON_SWORD].includes(id)) return 'Оружие';
-  if ([WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, FIRESTARTER, FURNACE, WORKBENCH, TORCH].includes(id)) return 'Инструменты';
+  if ([WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, DIAMOND_PICKAXE, FIRESTARTER, FURNACE, WORKBENCH, TORCH, STONE_HOE].includes(id)) return 'Инструменты';
   return items[id].placeable ? 'Блоки' : 'Материалы';
 }
 
 const catalogIds = items.map((_, id) => id).filter(id =>
-  id > 0 && ![LAVA, PORTAL, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE].includes(id));
+  id > 0 && !isCrop(id) && !isFarmland(id) && ![LAVA, PORTAL, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE].includes(id));
 
 export function drawStack(slot: HTMLElement, stack: Stack | null, label: string) {
   slot.replaceChildren();

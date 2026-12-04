@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -177,6 +177,26 @@ for (let index = 1; index < 38; index++) {
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
 }
 
+for (const index of [38, 39, 40, 41, 42, 43]) {
+  const tile = canvas(TILE, TILE);
+  if (index < 40) {
+    const wet = index === 39;
+    grain(tile, 8401, wet ? ['#694732', '#84593d', '#50372c', '#9c6d51'] :
+      ['#9a704e', '#b38460', '#755538', '#c3986f']);
+    for (const y of [2, 6, 10, 14]) pixels(tile, [[0, y, 16, 1, wet ? '#39291f' : '#654531']]);
+  } else {
+    const stage = index - 40;
+    const stem = ['#659c46', '#82ad49', '#9eae52', '#b69644'][stage];
+    const head = ['#a0c55e', '#adcb61', '#c0c068', '#f3c768'][stage];
+    for (const [x, y] of [[3, 5], [7, 2], [12, 4], [14, 8]]) {
+      pixels(tile, [[x, y, 1, 16 - y, stem], [x - 2, y + 4, 3, 2, stem],
+        [x + 1, y + 6, 2, 1, stem], [x - 1, y, 3, stage + 1, head]]);
+    }
+  }
+  tiles[index] = tile.canvas.toDataURL();
+  atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
+}
+
 export const blockAtlas = new THREE.CanvasTexture(atlas.canvas);
 blockAtlas.colorSpace = THREE.SRGBColorSpace;
 blockAtlas.magFilter = THREE.NearestFilter;
@@ -184,6 +204,8 @@ blockAtlas.minFilter = THREE.NearestFilter;
 blockAtlas.generateMipmaps = false;
 
 export function faceTile(id: number, vertical: number) {
+  if (isCrop(id)) return 40 + id - CROP_FIRST;
+  if (isFarmland(id)) return vertical > 0 ? (id === WET_FARMLAND ? 39 : 38) : 2;
   if (id === GRAVEL) return 24;
   if (id === PORTAL) return 25;
   if (id === ASH) return 26;
@@ -347,6 +369,30 @@ const feather = canvas(TILE, TILE);
 pixels(feather, [[4,11,2,3,'#9b856a'],[5,9,2,3,'#b3a082'],[6,6,3,5,'#c7c0a8'],
   [8,4,4,5,'#e1d8be'],[10,2,3,4,'#eae2ca'],[7,8,2,2,'#f3ead1']]);
 registerIcon(61, feather);
+
+const hoe = canvas(TILE, TILE);
+for (let i = 0; i < 10; i++) pixels(hoe, [[3 + i, 13 - i, 2, 2, i % 2 ? '#c28e5a' : '#94633e']]);
+pixels(hoe, [[7, 2, 7, 3, '#89969d'], [7, 2, 6, 1, '#bec9c9'], [7, 4, 3, 3, '#54616a']]);
+registerIcon(68, hoe);
+
+const seeds = canvas(TILE, TILE);
+for (const [x, y] of [[3, 9], [6, 5], [9, 10], [11, 6]]) {
+  pixels(seeds, [[x, y, 3, 2, '#4d763b'], [x + 1, y - 1, 2, 2, '#a0b85a']]);
+}
+registerIcon(69, seeds);
+
+const wheat = canvas(TILE, TILE);
+for (const [x, y] of [[5, 6], [8, 2], [11, 5]]) {
+  pixels(wheat, [[x, y, 1, 14 - y, '#a68042'], [x - 1, y, 3, 5, '#d6a64c'], [x, y, 1, 4, '#f2cd71']]);
+}
+pixels(wheat, [[5, 11, 7, 2, '#b78251']]);
+registerIcon(70, wheat);
+
+const bread = canvas(TILE, TILE);
+pixels(bread, [[4, 4, 9, 1, '#94552e'], [2, 5, 12, 7, '#ac6a36'],
+  [4, 12, 9, 1, '#94552e'], [3, 5, 10, 5, '#db9a4f'], [4, 5, 8, 1, '#eab467'],
+  [5, 6, 2, 2, '#f3c783'], [9, 6, 2, 2, '#f3c783']]);
+registerIcon(71, bread);
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

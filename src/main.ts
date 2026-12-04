@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, isCrop, isFarmland } from './block-ids';
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
+import { Farms, type SavedFarm } from './farms';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
-  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, foodPoints, emptySlots, items, readSlots, store, type Slots, type Stack,
+  COAL, RAW_IRON, DIAMOND, DIAMOND_PICKAXE, BUCKET, WATER_BUCKET, LAVA_BUCKET, FLINT, FIRESTARTER, STONE_SWORD, IRON_SWORD, SEEKER_EYE, BOW, ARROW, COBBLESTONE, WORKBENCH, WOODEN_PICKAXE, STONE_PICKAXE, IRON_PICKAXE, STONE_HOE, SEEDS, foodPoints, emptySlots, items, readSlots, store, type Slots, type Stack,
 } from './items';
 import { drawStack, InventoryPanel } from './inventory';
 import { BlockCracks, BlockFragments, FirstPersonHand } from './effects';
@@ -62,6 +63,7 @@ interface RealmSave {
   shadows?: SavedShadow[];
   walkers?: SavedWalker[];
   animals?: SavedAnimal[];
+  farms?: SavedFarm[];
   battle?: SavedBattle;
 }
 
@@ -161,6 +163,7 @@ let islandReturn = saved?.islandReturn?.length === 3 && saved.islandReturn.every
   saved.islandReturn : undefined;
 let { scene, world, furnaces, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm];
 const surfaceWorld = realms.overworld.world;
+const farms = new Farms(surfaceWorld, saved?.farms);
 const daylight = new Daylight(realms.overworld.scene);
 let dayTime = readDayTime(saved?.dayTime);
 const gateLinks = new Map<string, Gate>();
@@ -293,7 +296,7 @@ function save() {
     shadows: state.shadows.serialize(), walkers: state.walkers.serialize(), animals: state.animals.serialize(), battle: state.battle.serialize(),
   });
   const snapshot: Save = {
-    ...snapshotOf(realms.overworld), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
+    ...snapshotOf(realms.overworld), farms: farms.serialize(), depths: snapshotOf(realms.depths), island: snapshotOf(realms.island), islandReturn, realm, links: [...gateLinks],
     inventory, personal, bench, hand, health, flying, dayTime, nutrition: nutrition.serialize(), deathCause, position: player.toArray(), rotation: [yaw, pitch], selected,
   };
   try {
@@ -324,7 +327,7 @@ function target(includeLiquids = false): { hit: Cell; clear: Cell } | undefined 
   let previous: Cell = [...cell];
   while (traveled <= 6) {
     const block = world.get(...cell);
-    if (solid(block) || block === TORCH || (includeLiquids && liquid(block))) return { hit: cell, clear: previous };
+    if (solid(block) || isCrop(block) || block === TORCH || (includeLiquids && liquid(block))) return { hit: cell, clear: previous };
     const axis = next[0] < next[1] ? (next[0] < next[2] ? 0 : 2) : (next[1] < next[2] ? 1 : 2);
     traveled = next[axis];
     next[axis] += stepSize[axis];
@@ -742,7 +745,7 @@ function start() {
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
     const normalDuration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
-      block === GRAVEL ? .65 : block === TORCH ? .16 : breakTimes[block];
+      block === GRAVEL ? .65 : block === TORCH || isCrop(block) ? .16 : isFarmland(block) ? .5 : breakTimes[block];
     const duration = creative && normalDuration ? .055 : normalDuration;
     if (!duration) {
       resetMining();
@@ -760,13 +763,19 @@ function start() {
     if (mining.seconds < duration) return;
 
     const drop = creative ? 0 : mineral ? (tier >= mineral.tier ? mineral.drop : 0) :
-      block === GRAVEL && Math.random() < .28 ? FLINT : block;
+      block === GRAVEL && Math.random() < .28 ? FLINT : isCrop(block) ? 0 : isFarmland(block) ? 2 : block;
     const portalEdits = block === OBSIDIAN ? portalsBrokenBy(world, hit) : [];
-    world.setMany([[...hit, 0], ...portalEdits]);
+    const edits: Edit[] = [[...hit, 0], ...portalEdits];
+    const harvest = realm === 'overworld' && (isCrop(block) || isFarmland(block)) ? farms.remove(hit, block, edits) : [];
+    world.setMany(edits);
     fragments.burst(hit, block);
     audio.play('break', block);
     const contents = block === FURNACE ? furnaces.remove(hit) : [];
     const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : [...contents];
+    if (!creative) {
+      stacks.push(...harvest);
+      if (block === 1 && Math.random() < .35) stacks.push({ id: SEEDS, count: 1 });
+    }
     const above: Cell = [hit[0], hit[1] + 1, hit[2]];
     if (world.get(...above) === TORCH) {
       world.set(...above, 0);
@@ -1168,6 +1177,25 @@ function start() {
         return;
       }
     }
+    if (stack?.id === STONE_HOE || stack?.id === SEEDS) {
+      const hoe = stack.id === STONE_HOE;
+      if (realm !== 'overworld') {
+        showHint('Пшеница растёт в Обычном мире.');
+        return;
+      }
+      const changed = hoe ? farms.till(aimed.hit) : farms.plant(aimed.hit, aimed.clear);
+      if (!changed) {
+        showHint(hoe ? 'Вспаши землю или дёрн, над которыми ничего нет.' : 'Посади семена на верхнюю грань грядки.');
+        return;
+      }
+      firstPerson.hit();
+      audio.play('place', 2);
+      if (!hoe && !creative && --stack.count === 0) inventory[selected] = null;
+      renderBar();
+      dirty = true;
+      save();
+      return;
+    }
     if (stack?.id === FIRESTARTER) {
       if (igniteGate(world, aimed.hit)) {
         firstPerson.hit();
@@ -1224,6 +1252,7 @@ function start() {
         if (realm === 'overworld') {
           if (!document.hidden) {
             dayTime = (dayTime + Math.min(elapsed, .25)) % DAY_SECONDS;
+            farms.tick(Math.min(elapsed, .25), player);
             dirty = true;
           }
           if (animals.tick(player, delta, time / 1000, !isNight(dayTime))) dirty = true;

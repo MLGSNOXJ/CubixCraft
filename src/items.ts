@@ -34,8 +34,12 @@ export const COOKED_BOAR = 58;
 export const RAW_BIRD = 59;
 export const COOKED_BIRD = 60;
 export const FEATHER = 61;
+export const STONE_HOE = 68;
+export const SEEDS = 69;
+export const WHEAT = 70;
+export const BREAD = 71;
 export const foodPoints: Record<number, number> = {
-  [RAW_BOAR]: 2, [COOKED_BOAR]: 7, [RAW_BIRD]: 2, [COOKED_BIRD]: 5,
+  [RAW_BOAR]: 2, [COOKED_BOAR]: 7, [RAW_BIRD]: 2, [COOKED_BIRD]: 5, [BREAD]: 5,
 };
 
 export const items = [
@@ -89,6 +93,16 @@ export const items = [
   { name: 'Сырое мясо птицы', color: '#d79883', limit: 64, placeable: false },
   { name: 'Жареное мясо птицы', color: '#cf9757', limit: 64, placeable: false },
   { name: 'Перо', color: '#ddd1b8', limit: 64, placeable: false },
+  { name: 'Грядка', color: '#926443', limit: 64, placeable: false },
+  { name: 'Влажная грядка', color: '#694732', limit: 64, placeable: false },
+  { name: 'Ростки пшеницы', color: '#68a344', limit: 64, placeable: false },
+  { name: 'Молодая пшеница', color: '#87aa49', limit: 64, placeable: false },
+  { name: 'Зеленеющая пшеница', color: '#b5b95a', limit: 64, placeable: false },
+  { name: 'Спелая пшеница', color: '#e8b859', limit: 64, placeable: false },
+  { name: 'Каменная мотыга', color: '#87949b', limit: 1, placeable: false },
+  { name: 'Семена пшеницы', color: '#649346', limit: 64, placeable: false },
+  { name: 'Пшеница', color: '#e3b354', limit: 64, placeable: false },
+  { name: 'Хлеб', color: '#cb8d48', limit: 64, placeable: false },
 ];
 
 export type Stack = { id: number; count: number };
@@ -134,6 +148,8 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shaped: [[COBBLESTONE, COBBLESTONE], [0, STICK], [0, STICK]], result: { id: STONE_HOE, count: 1 } },
+  { shaped: [[WHEAT, WHEAT, WHEAT]], result: { id: BREAD, count: 1 } },
   { shapeless: [6], result: { id: FIBER, count: 2 } },
   { shaped: [[0, STICK, FIBER], [STICK, 0, FIBER], [0, STICK, FIBER]], result: { id: BOW, count: 1 } },
   { shaped: [[FLINT], [STICK], [FEATHER]], result: { id: ARROW, count: 4 } },
