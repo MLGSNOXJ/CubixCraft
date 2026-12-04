@@ -44,6 +44,11 @@ type Position = { slots: Slots; index: number };
 
 export class InventoryPanel {
   private root = document.querySelector<HTMLElement>('#inventory-panel')!;
+  private craftStation = document.querySelector<HTMLElement>('#craft-station')!;
+  private chestStorage = document.querySelector<HTMLElement>('#chest-storage')!;
+  private chestGrid = document.querySelector<HTMLElement>('#chest-grid')!;
+  private creativeTabs = document.querySelector<HTMLElement>('#creative-tabs')!;
+  private chest?: Slots;
   private craftGrid = document.querySelector<HTMLElement>('#craft-grid')!;
   private inventoryGrid = document.querySelector<HTMLElement>('#storage-grid')!;
   private quickGrid = document.querySelector<HTMLElement>('#quick-grid')!;
@@ -88,7 +93,7 @@ export class InventoryPanel {
       this.pointer = { x: event.clientX, y: event.clientY };
       this.updatePointer();
     });
-    document.querySelector<HTMLElement>('#creative-tabs')!.hidden = !creative;
+    this.creativeTabs.hidden = !creative;
     if (creative) {
       this.catalogButton.addEventListener('click', () => this.showCatalog(true));
       this.bagButton.addEventListener('click', () => this.showCatalog(false));
@@ -110,7 +115,9 @@ export class InventoryPanel {
       if (keyCode(event.code) !== bindings.drop || event.repeat) return;
       const hovered = this.hoveredSlot();
       const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
-      const slots = this.hand[0] ? this.hand : slot?.parentElement === this.craftGrid ? this.grid : this.inventory;
+      const parent = slot?.parentElement;
+      const slots = this.hand[0] ? this.hand : parent === this.craftGrid ? this.grid :
+        parent === this.chestGrid ? this.chest! : this.inventory;
       const index = this.hand[0] ? 0 : Number(slot?.dataset.slot);
       const stack = slots[index];
       if (!stack) return;
@@ -138,15 +145,19 @@ export class InventoryPanel {
     if (this.furnaceState.textContent !== label) this.furnaceState.textContent = label;
   }
 
-  open(size: 2 | 3, furnace?: Furnace) {
+  open(size: 2 | 3, furnace?: Furnace, chest?: Slots) {
+    this.chest = chest;
+    this.craftStation.hidden = !!chest;
+    this.chestStorage.hidden = !chest;
+    this.creativeTabs.hidden = !this.creative || !!chest;
     this.furnace = furnace;
     this.size = size;
-    this.title.textContent = furnace ? 'Печь' : size === 2 ? 'Инвентарь' : 'Верстак';
+    this.title.textContent = chest ? 'Сундук' : furnace ? 'Печь' : size === 2 ? 'Инвентарь' : 'Верстак';
     this.stationName.textContent = furnace ? 'Сырьё и топливо' : 'Крафт';
     this.furnaceStatus.hidden = !furnace;
     this.feedback.textContent = '';
     this.root.hidden = false;
-    this.showCatalog(this.creative && size === 2 && !furnace);
+    this.showCatalog(this.creative && size === 2 && !furnace && !chest);
     this.render();
     this.updateFurnace();
     document.querySelector<HTMLButtonElement>('#inventory-close')!.focus();
@@ -161,6 +172,8 @@ export class InventoryPanel {
     this.pointer = undefined;
     this.root.hidden = true;
     this.furnace = undefined;
+    this.chest = undefined;
+    this.chestGrid.replaceChildren();
   }
 
   private showCatalog(show: boolean) {
@@ -214,10 +227,11 @@ export class InventoryPanel {
 
   private render() {
     this.craftGrid.style.setProperty('--columns', String(this.size));
-    this.renderSlots(this.craftGrid, this.grid, 0, this.furnace ? 2 : this.grid.length, 'Ячейка крафта');
+    if (this.chest) this.renderSlots(this.chestGrid, this.chest, 0, this.chest.length, 'Ячейка сундука');
+    else this.renderSlots(this.craftGrid, this.grid, 0, this.furnace ? 2 : this.grid.length, 'Ячейка крафта');
     this.renderSlots(this.inventoryGrid, this.inventory, 9, 36, 'Ячейка инвентаря');
     this.renderSlots(this.quickGrid, this.inventory, 0, 9, 'Ячейка хотбара');
-    const result = this.furnace ? this.furnace.slots[2] : matchRecipe(this.grid, this.size)?.result ?? null;
+    const result = this.chest ? null : this.furnace ? this.furnace.slots[2] : matchRecipe(this.grid, this.size)?.result ?? null;
     if (this.furnace) this.slotSignature = JSON.stringify(this.furnace.slots);
     drawStack(this.output, result, 'Результат крафта');
     this.output.disabled = !result;
@@ -243,7 +257,10 @@ export class InventoryPanel {
         placeholder.textContent = slotLabel;
         button.append(placeholder);
       }
-      button.addEventListener('click', () => this.transfer({ slots, index }, false));
+      button.addEventListener('click', event => {
+        if (event.shiftKey && this.chest && !this.hand[0]) this.moveChestStack(slots, index);
+        else this.transfer({ slots, index }, false);
+      });
       button.addEventListener('contextmenu', event => {
         event.preventDefault();
         this.transfer({ slots, index }, true);
@@ -251,6 +268,20 @@ export class InventoryPanel {
       parent.append(button);
       if (String(index) === focusedIndex) button.focus();
     }
+  }
+
+  private moveChestStack(slots: Slots, index: number) {
+    const stack = slots[index];
+    if (!stack || !this.chest) return;
+    const destination = slots === this.chest ? this.inventory : this.chest;
+    if (!store(stack, destination)) {
+      this.feedback.textContent = 'Для этой стопки не хватает места.';
+      return;
+    }
+    slots[index] = null;
+    this.feedback.textContent = '';
+    this.onChange();
+    this.render();
   }
 
   private hoveredSlot() {
@@ -301,7 +332,7 @@ export class InventoryPanel {
   }
 
   private craft() {
-    const result = this.furnace ? this.furnace.slots[2] : matchRecipe(this.grid, this.size)?.result;
+    const result = this.chest ? null : this.furnace ? this.furnace.slots[2] : matchRecipe(this.grid, this.size)?.result;
     if (!result) return;
     const held = this.hand[0];
     const { id } = result;

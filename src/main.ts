@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, isCrop, isFarmland } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, WATER, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, isCrop, isFarmland } from './block-ids';
 import type { Realm } from './depths';
 import { activeGate, arrival, createArrivalGate, gateAt, gateKey, igniteGate, portalsBrokenBy, type Cell, type Gate } from './portals';
 import { liquid, pouredBlocks } from './fluids';
 import { Farms, type SavedFarm } from './farms';
+import { Chests } from './chests';
 import { Furnaces, type Furnace } from './furnace';
 import { World, solid, MIN_Y, MAX_Y, type Edit } from './world';
 import {
@@ -59,6 +60,7 @@ interface RealmSave {
   edits: Edit[];
   drops?: SavedDrop[];
   furnaces?: [string, Furnace][];
+  chests?: [string, Slots][];
   guardians?: SavedGuardian[];
   shadows?: SavedShadow[];
   walkers?: SavedWalker[];
@@ -148,7 +150,7 @@ function loadRealm(realm: Realm, data?: RealmSave) {
   scene.fog = fog;
   const world = new World(scene, Array.isArray(data?.edits) ? data.edits : [], realm, entry.seed);
   const drops = new GroundItems(scene, world, data?.drops);
-  return { scene, world, furnaces: new Furnaces(world, data?.furnaces), drops,
+  return { scene, world, furnaces: new Furnaces(world, data?.furnaces), chests: new Chests(world, data?.chests), drops,
     guardians: new Guardians(scene, world, drops, data?.guardians),
     shadows: new Shadows(scene, world, drops, data?.shadows),
     walkers: new NightWalkers(scene, world, drops, data?.walkers),
@@ -161,7 +163,7 @@ const realms = { overworld: loadRealm('overworld', saved), depths: loadRealm('de
 let realm: Realm = saved?.realm === 'depths' || saved?.realm === 'island' ? saved.realm : 'overworld';
 let islandReturn = saved?.islandReturn?.length === 3 && saved.islandReturn.every(Number.isSafeInteger) ?
   saved.islandReturn : undefined;
-let { scene, world, furnaces, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm];
+let { scene, world, furnaces, chests, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm];
 const surfaceWorld = realms.overworld.world;
 const farms = new Farms(surfaceWorld, saved?.farms);
 const daylight = new Daylight(realms.overworld.scene);
@@ -292,7 +294,7 @@ function save() {
     return;
   }
   const snapshotOf = (state: typeof realms.overworld): RealmSave => ({
-    edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), guardians: state.guardians.serialize(),
+    edits: state.world.serialize(), drops: state.drops.serialize(), furnaces: state.furnaces.serialize(), chests: state.chests.serialize(), guardians: state.guardians.serialize(),
     shadows: state.shadows.serialize(), walkers: state.walkers.serialize(), animals: state.animals.serialize(), battle: state.battle.serialize(),
   });
   const snapshot: Save = {
@@ -587,7 +589,7 @@ function start() {
     cancelUsing();
     realm = destination;
     guidingUntil = 0;
-    ({ scene, world, furnaces, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm]);
+    ({ scene, world, furnaces, chests, drops, guardians, shadows, walkers, animals, battle, arrows } = realms[realm]);
     scene.add(outline);
     cracks.attach(scene);
     fragments.attach(scene);
@@ -745,7 +747,7 @@ function start() {
     const mineral = rock[block];
     const tier = pickaxeTier[tool ?? 0] ?? 0;
     const normalDuration = mineral ? mineral.time * [1, .236, .17, .12, .09][tier] :
-      block === GRAVEL ? .65 : block === TORCH || isCrop(block) ? .16 : isFarmland(block) ? .5 : breakTimes[block];
+      block === CHEST ? .85 : block === GRAVEL ? .65 : block === TORCH || isCrop(block) ? .16 : isFarmland(block) ? .5 : breakTimes[block];
     const duration = creative && normalDuration ? .055 : normalDuration;
     if (!duration) {
       resetMining();
@@ -770,7 +772,7 @@ function start() {
     world.setMany(edits);
     fragments.burst(hit, block);
     audio.play('break', block);
-    const contents = block === FURNACE ? furnaces.remove(hit) : [];
+    const contents = block === FURNACE ? furnaces.remove(hit) : block === CHEST ? chests.remove(hit) : [];
     const stacks = drop ? [{ id: drop, count: 1 }, ...contents] : [...contents];
     if (!creative) {
       stacks.push(...harvest);
@@ -855,10 +857,10 @@ function start() {
     if (!running) void captureMouse();
   }
 
-  function openInventory(size: 2 | 3, furnace?: Furnace) {
+  function openInventory(size: 2 | 3, furnace?: Furnace, chest?: Slots) {
     endMining();
     cancelUsing();
-    panel.open(size, furnace);
+    panel.open(size, furnace, chest);
     running = false;
     keys.clear();
     refreshView();
@@ -1127,6 +1129,12 @@ function start() {
       return;
     }
     const stack = inventory[selected];
+    const aimed = target(isBucket(stack?.id));
+    const targetBlock = aimed ? world.get(...aimed.hit) : 0;
+    if (!shifting && aimed && targetBlock === CHEST) {
+      openInventory(2, undefined, chests.open(aimed.hit));
+      return;
+    }
     if (stack && foodPoints[stack.id]) {
       if (!creative && nutrition.fullness < MAX_HUNGER) {
         eatingId = stack.id;
@@ -1164,9 +1172,7 @@ function start() {
       }
       return;
     }
-    const aimed = target(isBucket(stack?.id));
     if (!aimed) return;
-    const targetBlock = world.get(...aimed.hit);
     if (!shifting) {
       if (targetBlock === WORKBENCH) {
         openInventory(3);

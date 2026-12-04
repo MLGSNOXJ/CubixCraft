@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, LAVA, OBSIDIAN, GRAVEL, PORTAL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, FINAL_SOCKET, SEALED_SOCKET, FINAL_GATE, ISLAND_STONE, CHEST, CROP_FIRST, WET_FARMLAND, isCrop, isFarmland } from './block-ids';
 
 const TILE = 16;
 const COLUMNS = 8;
@@ -197,6 +197,21 @@ for (const index of [38, 39, 40, 41, 42, 43]) {
   atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
 }
 
+for (const index of [44, 45]) {
+  const tile = canvas(TILE, TILE);
+  grain(tile, 804, ['#ab7444', '#c89159', '#855733', '#d2a372']);
+  pixels(tile, [[0, 0, 16, 1, '#523b31'], [0, 15, 16, 1, '#523b31'],
+    [0, 0, 1, 16, '#654733'], [15, 0, 1, 16, '#654733'], [2, 1, 12, 1, '#dfab6e']]);
+  if (index === 44) {
+    pixels(tile, [[0, 5, 16, 1, '#593b2d'], [0, 6, 16, 1, '#cb945d'],
+      [6, 4, 4, 5, '#533f36'], [7, 4, 2, 4, '#e0b770'], [7, 5, 2, 1, '#f3d49a']]);
+  } else {
+    pixels(tile, [[0, 5, 16, 1, '#855733'], [0, 10, 16, 1, '#855733']]);
+  }
+  tiles[index] = tile.canvas.toDataURL();
+  atlas.drawImage(tile.canvas, index % COLUMNS * TILE, Math.floor(index / COLUMNS) * TILE);
+}
+
 export const blockAtlas = new THREE.CanvasTexture(atlas.canvas);
 blockAtlas.colorSpace = THREE.SRGBColorSpace;
 blockAtlas.magFilter = THREE.NearestFilter;
@@ -204,6 +219,7 @@ blockAtlas.minFilter = THREE.NearestFilter;
 blockAtlas.generateMipmaps = false;
 
 export function faceTile(id: number, vertical: number) {
+  if (id === CHEST) return vertical === 0 ? 44 : 45;
   if (isCrop(id)) return 40 + id - CROP_FIRST;
   if (isFarmland(id)) return vertical > 0 ? (id === WET_FARMLAND ? 39 : 38) : 2;
   if (id === GRAVEL) return 24;
@@ -395,5 +411,5 @@ pixels(bread, [[4, 4, 9, 1, '#94552e'], [2, 5, 12, 7, '#ac6a36'],
 registerIcon(71, bread);
 
 export function itemIcon(id: number) {
-  return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];
+  return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE || id === CHEST ? 0 : 1)];
 }

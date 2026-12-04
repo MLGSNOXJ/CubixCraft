@@ -89,11 +89,15 @@
         <p class="inventory-help">ЛКМ берёт стопку, ПКМ — один предмет. Shift + ЛКМ кладёт стопку в выбранный слот хотбара.</p>
       </section>
       <div id="inventory-bag">
-      <div class="craft">
+      <div id="craft-station" class="craft">
         <div><h3 id="station-name">Крафт</h3><div id="craft-grid" class="slot-grid"></div></div>
         <span aria-hidden="true">→</span>
         <div><h3>Результат</h3><button id="craft-output" type="button" class="slot"></button></div>
       </div>
+      <section id="chest-storage" hidden>
+        <h3>Хранилище</h3><div id="chest-grid" class="slot-grid"></div>
+        <p class="inventory-help">Shift + ЛКМ переносит стопку между сундуком и инвентарём.</p>
+      </section>
       <div id="furnace-status" hidden>
         <progress id="furnace-progress" max="1" value="0" aria-label="Прогресс плавки"></progress>
         <span id="furnace-state"></span>

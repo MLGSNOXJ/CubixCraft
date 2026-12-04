@@ -25,3 +25,4 @@ export const CROP_FIRST = 64;
 export const CROP_RIPE = 67;
 export const isCrop = (id: number) => id >= CROP_FIRST && id <= CROP_RIPE;
 export const isFarmland = (id: number) => id === FARMLAND || id === WET_FARMLAND;
+export const CHEST = 72;

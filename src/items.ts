@@ -1,4 +1,4 @@
-import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK } from './block-ids';
+import { COAL_ORE, IRON_ORE, FURNACE, DIAMOND_ORE, TORCH, OBSIDIAN, GRAVEL, ASH, EMBER, SPORE, DUNE, BASALT, FORTRESS_BRICK, CITADEL_BRICK, CHEST } from './block-ids';
 import { blocks } from './world';
 
 export const LOG = 5;
@@ -103,6 +103,7 @@ export const items = [
   { name: 'Семена пшеницы', color: '#649346', limit: 64, placeable: false },
   { name: 'Пшеница', color: '#e3b354', limit: 64, placeable: false },
   { name: 'Хлеб', color: '#cb8d48', limit: 64, placeable: false },
+  { name: 'Сундук', color: '#ad7649', limit: 64, placeable: true },
 ];
 
 export type Stack = { id: number; count: number };
@@ -148,6 +149,7 @@ export function store(itemsToStore: Stack, inventory: Slots): boolean {
 type Pattern = { shaped: number[][] } | { shapeless: number[] };
 type Recipe = Pattern & { result: Stack };
 export const recipes: Recipe[] = [
+  { shaped: [[PLANKS, PLANKS, PLANKS], [PLANKS, 0, PLANKS], [PLANKS, PLANKS, PLANKS]], result: { id: CHEST, count: 1 } },
   { shaped: [[COBBLESTONE, COBBLESTONE], [0, STICK], [0, STICK]], result: { id: STONE_HOE, count: 1 } },
   { shaped: [[WHEAT, WHEAT, WHEAT]], result: { id: BREAD, count: 1 } },
   { shapeless: [6], result: { id: FIBER, count: 2 } },
