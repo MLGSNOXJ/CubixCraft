@@ -22,27 +22,48 @@ function pixels(context: CanvasRenderingContext2D, marks: Pixel[]) {
 }
 
 function grain(context: CanvasRenderingContext2D, seed: number, palette: string[], width = 2) {
+  let state = seed;
+  const next = () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
   context.fillStyle = palette[0];
   context.fillRect(0, 0, TILE, TILE);
-  for (let index = 0; index < 95; index++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const x = seed >>> 28;
-    const y = (seed >>> 20) & 15;
-    context.fillStyle = palette[(seed >>> 12) % palette.length];
-    context.fillRect(x, y, width, 1 + ((seed >>> 8) & 1));
+  for (let index = 0; index < 19; index++) {
+    const x = Math.floor(next() * TILE);
+    const y = Math.floor(next() * TILE);
+    const color = palette[index % 5 === 0 ? 2 : 1];
+    context.globalAlpha = .68;
+    pixels(context, [[x, y, width + Math.floor(next() * 3), 1, color],
+      [x + 1, y + 1, width + Math.floor(next() * 2), 1, color]]);
   }
+  context.globalAlpha = .9;
+  for (let index = 0; index < 34; index++) {
+    const x = Math.floor(next() * TILE);
+    const y = Math.floor(next() * TILE);
+    pixels(context, [[x, y, 1, 1, palette[index % 5 === 0 ? 3 : index % 3 === 0 ? 2 : 1]]]);
+  }
+  context.globalAlpha = 1;
+}
+
+function treeRings(tile: CanvasRenderingContext2D) {
+  pixels(tile, [[0, 0, 16, 16, '#6d4e3b'], [1, 1, 14, 14, '#906748'],
+    [2, 2, 12, 12, '#a97d52'], [3, 3, 10, 10, '#c09561'], [4, 4, 8, 8, '#b58a57'],
+    [5, 5, 6, 6, '#cba36c'], [6, 6, 4, 4, '#a97a50'], [7, 7, 2, 2, '#d3a76a'],
+    [8, 1, 1, 5, '#a5764e'], [9, 1, 1, 2, '#845941'], [8, 10, 1, 4, '#986d49'],
+    [1, 10, 3, 1, '#7b563d'], [12, 12, 2, 1, '#be925e']]);
 }
 
 const atlas = canvas(COLUMNS * TILE, ROWS * TILE);
 const tiles: string[] = [];
-const dirt = ['#895a3d', '#a16e49', '#694633', '#b17d55'];
-const grass = ['#6b963e', '#81ad4c', '#567e36', '#a0bc59'];
-const wood = ['#895339', '#ad7650', '#613f34', '#bf8860'];
-const stone = ['#7a8591', '#909a9f', '#626d78', '#a5b0b0'];
+const dirt = ['#8c634a', '#a47757', '#73503f', '#b58964'];
+const grass = ['#6e9052', '#86a462', '#557548', '#a8b277'];
+const wood = ['#79563f', '#92694b', '#574234', '#a37853'];
+const stone = ['#7c8384', '#929894', '#666f70', '#a1a39b'];
 const palettes: Record<number, string[]> = {
   1: grass, 2: dirt, 3: stone, 4: ['#dcb678', '#f4d396', '#c4a265', '#e9c383'],
-  5: wood, 6: ['#39704a', '#4b8c54', '#305c44', '#6a9c5e'],
-  7: ['#3b83ad', '#64b0c1', '#479ab7', '#3684a8'],
+  5: wood, 6: ['#47704c', '#578558', '#35583f', '#7c9f68'],
+  7: ['#438ba6', '#63a6b8', '#397d99', '#83b3bd'],
   8: ['#e1eceb', '#c6dce1', '#f4f6ed', '#acc6cf'],
   9: ['#514b65', '#635f79', '#39374e', '#746982'],
   10: ['#bd8952', '#d2a568', '#9d6c44', '#e3b978'],
@@ -69,32 +90,51 @@ const palettes: Record<number, string[]> = {
 for (let index = 1; index < 38; index++) {
   const tile = canvas(TILE, TILE);
   grain(tile, index * 941, palettes[index], index === 4 ? 1 : 2);
+  if (index === 1 || index === 6) {
+    for (const [x, y] of [[1,2], [6,0], [11,5], [3,9], [9,12], [13,10]]) {
+      pixels(tile, [[x, y, 3, 1, palettes[index][1]], [x + 1, y + 1, 1, 2, palettes[index][2]]]);
+    }
+  }
+  if ([3, 9, 16, 17, 20, 23, 26, 30, 37].includes(index)) {
+    const [, light, dark] = palettes[index];
+    pixels(tile, [[1, 5, 4, 1, dark], [5, 6, 3, 1, dark], [8, 7, 2, 1, dark],
+      [4, 4, 3, 1, light], [9, 11, 5, 1, dark], [11, 10, 3, 1, light]]);
+  }
   if (index === 5 || index === 11) {
-    for (const x of [2, 6, 11, 14]) pixels(tile, [[x, 0, 1, 16, '#6d4937']]);
+    for (const [x, start, end] of [[1,0,10], [4,4,16], [7,0,8], [11,7,16], [14,0,12]]) {
+      pixels(tile, [[x, start, 1, end - start, '#624734'], [x + 1, start + 1, 1, end - start - 2, '#946a49']]);
+    }
+    pixels(tile, [[5, 9, 2, 2, '#5e4232'], [6, 11, 1, 3, '#674838']]);
+  }
+  if (index === 7 || index === 22) {
+    const [, light, dark, accent] = palettes[index];
+    for (const [x, y, w] of [[1,3,5], [9,6,6], [3,10,7], [10,14,4]]) {
+      pixels(tile, [[x, y, w, 1, dark], [x + 1, y - 1, w - 2, 1, light], [x + 2, y - 1, 1, 1, accent]]);
+    }
   }
   if (index === 10) {
     for (const y of [3, 7, 11, 15]) {
-      pixels(tile, [[0, y, 16, 1, '#845432'], [(y % 3) * 4 + 2, y - 3, 1, 3, '#9d6c44']]);
+      pixels(tile, [[0, y, 16, 1, '#886344'], [0, (y + 1) % 16, 16, 1, '#d8ad77'],
+        [(y % 3) * 4 + 2, y - 2, 1, 2, '#a67b52']]);
     }
   }
   if (index === 11) {
-    pixels(tile, [[0, 0, 16, 3, '#d2a568'], [2, 5, 3, 8, '#b7a798'], [10, 5, 3, 6, '#bf8860']]);
+    pixels(tile, [[0, 0, 16, 3, '#c39861'], [2, 5, 3, 8, '#a4a39b'], [10, 5, 3, 6, '#b8865f']]);
   }
   if (index === 12) {
-    pixels(tile, [[0, 5, 16, 1, '#495661'], [0, 11, 16, 1, '#495661'],
-      [4, 0, 1, 5, '#495661'], [11, 6, 1, 5, '#495661'], [7, 12, 1, 4, '#495661']]);
+    pixels(tile, [[0, 5, 6, 1, '#535b5c'], [6, 6, 5, 1, '#535b5c'], [11, 5, 5, 1, '#535b5c'],
+      [0, 11, 16, 1, '#535b5c'], [4, 0, 1, 5, '#535b5c'],
+      [10, 7, 1, 4, '#535b5c'], [7, 12, 1, 4, '#535b5c']]);
   }
-  if (index === 13) {
-    pixels(tile, [[2, 2, 12, 12, '#a47145'], [3, 3, 10, 10, '#d1a063'],
-      [5, 5, 6, 6, '#ae7c49'], [6, 6, 4, 4, '#d6ad70'], [7, 7, 2, 2, '#8a5738']]);
-  }
+  if (index === 13) treeRings(tile);
   if (index === 14) {
     pixels(tile, [[1, 1, 14, 14, '#d4a36a'], [5, 1, 1, 14, '#805838'],
       [10, 1, 1, 14, '#805838'], [1, 5, 14, 1, '#805838'], [1, 10, 14, 1, '#805838']]);
   }
   if (index === 15) {
-    pixels(tile, [[0, 0, 16, 3, '#69883f'], [1, 3, 3, 2, '#779d44'],
-      [7, 3, 3, 3, '#688b3e'], [12, 3, 3, 1, '#84a74e']]);
+    pixels(tile, [[0, 0, 16, 2, grass[0]], [0, 0, 16, 1, grass[1]],
+      [0, 2, 3, 2, grass[2]], [3, 2, 2, 4, grass[0]], [5, 2, 5, 1, grass[2]],
+      [9, 2, 3, 3, grass[0]], [12, 2, 2, 2, grass[2]], [14, 2, 2, 1, grass[0]]]);
   }
   if (index === 16 || index === 17 || index === 20) {
     const dark = index === 16 ? '#30353f' : index === 17 ? '#9d624a' : '#31868f';
@@ -182,20 +222,28 @@ export function tileUV(tile: number, corner: number): [number, number] {
 }
 
 const itemIcons: string[] = [];
+const itemPixels = new Map<number, Uint8ClampedArray>();
+
+function registerIcon(id: number, surface: CanvasRenderingContext2D) {
+  itemIcons[id] = surface.canvas.toDataURL();
+  itemPixels.set(id, surface.getImageData(0, 0, TILE, TILE).data);
+}
+
+export function itemSprite(id: number) { return itemPixels.get(id); }
 for (const id of [13, 14, 21, 22, 25]) {
   const icon = canvas(TILE, TILE);
-  for (let i = 0; i < (id === 13 ? 10 : 9); i++) {
-    pixels(icon, [[3 + i, 13 - i, 2, 2, '#70442f'], [3 + i, 13 - i, 1, 1, '#cea06a']]);
-  }
+  pixels(icon, [[7, 5, 3, 10, '#674636'], [7, 5, 1, 9, '#b78c5d'],
+    [8, 6, 1, 7, '#906848'], [7, 13, 3, 1, '#47372d']]);
   if (id !== 13) {
-    const colors = id === 14 ? ['#af764b', '#dca46b', '#bc8753', '#925d3b'] :
-      id === 21 ? ['#596774', '#9cabb6', '#798996', '#4b5662'] :
-        id === 22 ? ['#a0b1bc', '#e4eff0', '#bacdd1', '#788e9d'] :
-          ['#31868f', '#91f0e2', '#68cdcc', '#3e9ba8'];
-    pixels(icon, [[6, 2, 5, 2, colors[0]], [9, 3, 4, 2, colors[1]],
-      [11, 4, 2, 3, colors[2]], [12, 6, 2, 3, colors[3]]]);
+    const colors = id === 14 ? ['#91654a', '#c49768', '#6c4938'] :
+      id === 21 ? ['#78838a', '#aab4b4', '#515b62'] :
+      id === 22 ? ['#acb8bc', '#e3ece8', '#697e85'] :
+        ['#519394', '#99dace', '#347473'];
+    pixels(icon, [[2, 5, 2, 3, colors[2]], [3, 4, 3, 3, colors[0]],
+      [5, 3, 7, 3, colors[0]], [5, 3, 7, 1, colors[1]], [12, 4, 2, 4, colors[0]],
+      [13, 6, 2, 4, colors[2]], [13, 6, 1, 3, colors[1]], [8, 5, 2, 2, colors[2]]]);
   }
-  itemIcons[id] = icon.canvas.toDataURL();
+  registerIcon(id, icon);
 }
 
 for (const id of [18, 19, 20]) {
@@ -204,17 +252,17 @@ for (const id of [18, 19, 20]) {
     id === 19 ? ['#785648', '#b9866a', '#dfac89'] : ['#6b828e', '#a8bdc6', '#e4edf0'];
   pixels(icon, [[3, 6, 10, 7, palette[0]], [4, 5, 9, 6, palette[1]], [6, 4, 6, 2, palette[2]],
     [3, 8, 2, 3, palette[1]], [11, 7, 2, 2, palette[2]], [5, 7, 3, 2, palette[2]]]);
-  itemIcons[id] = icon.canvas.toDataURL();
+  registerIcon(id, icon);
 }
 
 const diamond = canvas(TILE, TILE);
 pixels(diamond, [[5, 3, 6, 10, '#329ca4'], [3, 5, 10, 5, '#57c6c7'], [5, 4, 6, 5, '#a3f4e3'],
   [5, 7, 7, 3, '#72e1d7'], [7, 10, 2, 4, '#329ca4']]);
-itemIcons[24] = diamond.canvas.toDataURL();
+registerIcon(24, diamond);
 const torch = canvas(TILE, TILE);
 pixels(torch, [[7, 5, 3, 10, '#895339'], [7, 8, 1, 6, '#c58a55'], [5, 4, 7, 4, '#e58a47'],
   [6, 2, 5, 5, '#ffe280'], [8, 1, 2, 4, '#fff5a9']]);
-itemIcons[TORCH] = torch.canvas.toDataURL();
+registerIcon(TORCH, torch);
 
 for (const id of [29, 30, 31]) {
   const bucket = canvas(TILE, TILE);
@@ -223,64 +271,62 @@ for (const id of [29, 30, 31]) {
     [2, 4, 12, 2, '#d6dfe2'], [3, 5, 10, 2, liquid], [5, 7, 4, 5, '#aeb9c4'],
     [10, 8, 2, 4, '#697583'], [4, 2, 8, 1, '#aeb9c4'],
     [3, 3, 1, 2, '#8996a1'], [12, 3, 1, 2, '#8996a1']]);
-  itemIcons[id] = bucket.canvas.toDataURL();
+  registerIcon(id, bucket);
 }
 
 const flint = canvas(TILE, TILE);
 pixels(flint, [[4, 5, 8, 7, '#4d5364'], [6, 3, 5, 6, '#717b91'], [3, 8, 6, 5, '#313744'],
   [5, 6, 2, 3, '#9ba6af']]);
-itemIcons[33] = flint.canvas.toDataURL();
+registerIcon(33, flint);
 const spark = canvas(TILE, TILE);
 pixels(spark, [[3, 3, 10, 2, '#c6d0d5'], [3, 5, 2, 7, '#8999a4'], [5, 11, 6, 2, '#697a88'],
   [10, 6, 3, 5, '#596472'], [12, 4, 2, 2, '#ffb65c'], [14, 2, 1, 2, '#ffe090']]);
-itemIcons[34] = spark.canvas.toDataURL();
+registerIcon(34, spark);
 
 const heatRod = canvas(TILE, TILE);
 for (let i = 0; i < 10; i++) {
   pixels(heatRod, [[3 + i, 12 - i, 2, 2, '#c75435'], [3 + i, 12 - i, 1, 1, '#ffb65c']]);
 }
-itemIcons[42] = heatRod.canvas.toDataURL();
+registerIcon(42, heatRod);
 const powder = canvas(TILE, TILE);
 pixels(powder, [[4, 8, 8, 5, '#ab4939'], [5, 6, 6, 5, '#f18845'], [6, 5, 3, 3, '#ffcf77'],
   [2, 11, 2, 2, '#e57745'], [11, 9, 3, 3, '#ffab53'], [10, 4, 2, 2, '#dc6644']]);
-itemIcons[43] = powder.canvas.toDataURL();
+registerIcon(43, powder);
 for (const id of [44, 45]) {
   const sword = canvas(TILE, TILE);
-  const edge = id === 44 ? '#9aabb7' : '#e1e9e9';
-  const bevel = id === 44 ? '#566475' : '#9bacb7';
-  for (let i = 0; i < 8; i++) {
-    pixels(sword, [[6 + i, 8 - i, 2, 2, bevel], [6 + i, 8 - i, 1, 1, edge]]);
-  }
-  pixels(sword, [[3, 11, 3, 2, '#765343'], [2, 13, 2, 2, '#604437'],
-    [4, 8, 2, 2, '#778995'], [5, 9, 3, 2, '#a7b6ba'], [7, 11, 2, 2, '#778995']]);
-  itemIcons[id] = sword.canvas.toDataURL();
+  const edge = id === 44 ? '#a4b0b1' : '#e5ece5';
+  const bevel = id === 44 ? '#647175' : '#86999c';
+  pixels(sword, [[8, 0, 1, 2, edge], [7, 2, 3, 10, bevel], [7, 2, 1, 9, edge],
+    [8, 2, 1, 9, '#c2cecc'], [5, 11, 7, 1, '#665045'], [6, 11, 5, 1, '#af8961'],
+    [7, 12, 3, 4, '#795440'], [7, 12, 1, 3, '#b1825d'], [6, 15, 5, 1, '#505b63']]);
+  registerIcon(id, sword);
 }
 
 const pearl = canvas(TILE, TILE);
 pixels(pearl, [[5, 3, 6, 10, '#37746f'], [3, 5, 10, 6, '#54a99b'], [5, 4, 6, 6, '#73beac'],
   [5, 5, 3, 2, '#b4e5cf'], [7, 10, 4, 2, '#3c7c75']]);
-itemIcons[46] = pearl.canvas.toDataURL();
+registerIcon(46, pearl);
 const eye = canvas(TILE, TILE);
 pixels(eye, [[1, 6, 14, 4, '#466d63'], [3, 4, 10, 8, '#b5c990'], [5, 4, 6, 8, '#73aa81'],
   [7, 5, 2, 6, '#334f44'], [9, 6, 2, 2, '#dcf3b2']]);
-itemIcons[47] = eye.canvas.toDataURL();
+registerIcon(47, eye);
 
 const heart = canvas(TILE, TILE);
 pixels(heart, [[4, 4, 8, 8, '#ae93d5'], [2, 5, 12, 4, '#795eaf'], [5, 3, 6, 5, '#d6c6fb'],
   [6, 10, 4, 4, '#9e81c6'], [7, 6, 3, 3, '#f2e7fb']]);
-itemIcons[53] = heart.canvas.toDataURL();
+registerIcon(53, heart);
 const bow = canvas(TILE, TILE);
 pixels(bow, [[10, 2, 2, 12, '#d1d6b7'], [7, 2, 3, 2, '#c28c54'], [5, 4, 3, 3, '#a6744b'],
   [4, 6, 2, 4, '#d1a26a'], [5, 10, 3, 3, '#a6744b'], [7, 12, 3, 2, '#c28c54']]);
-itemIcons[54] = bow.canvas.toDataURL();
+registerIcon(54, bow);
 const arrow = canvas(TILE, TILE);
 for (let i = 0; i < 10; i++) pixels(arrow, [[3 + i, 12 - i, 1, 2, '#a58a69']]);
 pixels(arrow, [[10, 2, 4, 4, '#bac7ce'], [3, 10, 3, 3, '#ccd0b8']]);
-itemIcons[55] = arrow.canvas.toDataURL();
+registerIcon(55, arrow);
 const fiber = canvas(TILE, TILE);
 pixels(fiber, [[4, 5, 7, 2, '#afbd85'], [3, 7, 2, 4, '#819d74'], [5, 10, 6, 2, '#d1d8a6'],
   [10, 6, 2, 4, '#a0b579'], [6, 6, 2, 4, '#ccd6a3']]);
-itemIcons[56] = fiber.canvas.toDataURL();
+registerIcon(56, fiber);
 
 export function itemIcon(id: number) {
   return itemIcons[id] ?? tiles[faceTile(id, id === FURNACE ? 0 : 1)];

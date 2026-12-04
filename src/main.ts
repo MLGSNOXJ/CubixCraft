@@ -191,13 +191,22 @@ const personal = saved?.personal ?? emptySlots(4);
 const bench = saved?.bench ?? emptySlots(9);
 const hand = saved?.hand ?? emptySlots(1);
 const healthMeter = document.querySelector<HTMLElement>('#health')!;
-const healthFill = document.querySelector<HTMLElement>('#health-fill')!;
+const healthPips = document.querySelector<HTMLElement>('#health-pips')!;
+const hearts = Array.from({ length: MAX_HEALTH / 2 }, () => {
+  const heart = document.createElement('span');
+  heart.className = 'heart';
+  healthPips.append(heart);
+  return heart;
+});
 const healthLabel = document.querySelector<HTMLElement>('#health-label')!;
 healthMeter.hidden = creative;
 document.querySelector<HTMLElement>('#creative-controls')!.hidden = !creative;
 function renderHealth() {
   healthMeter.setAttribute('aria-valuenow', String(health));
-  healthFill.style.width = `${100 * health / MAX_HEALTH}%`;
+  hearts.forEach((heart, index) => {
+    const fill = Math.max(0, Math.min(2, health - index * 2));
+    heart.dataset.fill = String(fill);
+  });
   healthLabel.textContent = `${health} / ${MAX_HEALTH} ОЗ`;
 }
 renderHealth();
@@ -1147,7 +1156,8 @@ function start() {
     renderer.render(scene, camera);
     if (running) {
       const walking = grounded && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
-      firstPerson.render(renderer, delta, inventory[selected]?.id ?? 0, walking, miningHeld);
+      firstPerson.render(renderer, delta, inventory[selected]?.id ?? 0, walking, miningHeld,
+        drawStarted ? Math.min(1, (time - drawStarted) / 720) : 0);
     }
   });
 }

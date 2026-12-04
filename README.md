@@ -129,3 +129,5 @@ npm run dev
 - `src/style.css` — оформление интерфейса.
 - `index.html` — точка входа приложения.
 - `package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts` — зависимости и сборка.
+
+Интерфейс использует шрифт Pixelify Sans. Лицензия SIL Open Font License включена в `public/licenses/PixelifySans-OFL.txt`.
