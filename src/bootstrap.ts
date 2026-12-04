@@ -1,3 +1,5 @@
+import { actionNames, assignBinding, bindingLabel, bindings, controlOptions, keyCode,
+  resetControls, saveControls, updateControlHints, type Action } from './controls';
 import { audio } from './audio';
 import { defaults, preferences, ranges, savePreferences, type Preference } from './preferences';
 import { navigateWorld, newWorld, readLibrary, saveLibrary, selectedWorld, worldKey, type WorldEntry } from './world-library';
@@ -67,9 +69,114 @@ function drawSettings() {
       row.append(nameLabel, value, input);
       fieldset.append(row);
     }
+    if (name === 'Управление') {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'open-controls';
+      button.className = 'secondary';
+      button.textContent = 'Клавиши и кнопки';
+      button.addEventListener('click', openControls);
+      fieldset.append(button);
+    }
     settingsList.append(fieldset);
   }
 }
+
+const controlsPanel = get<HTMLDialogElement>('controls-panel');
+const controlsList = get('control-bindings');
+const controlsNotice = get('controls-notice');
+const invert = get<HTMLInputElement>('invert-mouse');
+const wheel = get<HTMLInputElement>('wheel-hotbar');
+let recording: Action | undefined;
+
+function drawControls() {
+  invert.checked = controlOptions.invertY;
+  wheel.checked = controlOptions.wheel;
+  controlsList.replaceChildren();
+  for (const action of Object.keys(bindings) as Action[]) {
+    const label = document.createElement('span');
+    label.textContent = actionNames[action];
+    const button = document.createElement('button');
+    button.className = 'secondary';
+    button.type = 'button';
+    button.dataset.binding = action;
+    button.textContent = recording === action ? 'Ожидание ввода…' : bindingLabel(bindings[action]);
+    button.setAttribute('aria-label', `${actionNames[action]}: ${button.textContent}`);
+    button.addEventListener('click', () => {
+      recording = action;
+      controlsNotice.textContent = 'Нажми клавишу. Для добычи и использования можно выбрать кнопку мыши. Esc отменяет.';
+      drawControls();
+      controlsList.querySelector<HTMLButtonElement>(`[data-binding="${action}"]`)?.focus();
+    });
+    controlsList.append(label, button);
+  }
+}
+
+function persistControls() {
+  try {
+    saveControls();
+    controlsNotice.textContent = '';
+  } catch {
+    controlsNotice.textContent = 'Браузер не смог сохранить управление.';
+  }
+  updateControlHints();
+  window.dispatchEvent(new Event('cuberealms-controls'));
+  drawControls();
+}
+
+function finishBinding(code: string) {
+  if (!recording) return;
+  if (!assignBinding(recording, code)) {
+    controlsNotice.textContent = 'Это назначение недоступно. Выбери другую клавишу или кнопку.';
+    return;
+  }
+  const action = recording;
+  recording = undefined;
+  persistControls();
+  controlsList.querySelector<HTMLButtonElement>(`[data-binding="${action}"]`)?.focus();
+}
+
+controlsPanel.addEventListener('keydown', event => {
+  if (!recording) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.code === 'Escape') {
+    recording = undefined;
+    controlsNotice.textContent = '';
+    drawControls();
+  } else if (!event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    finishBinding(keyCode(event.code));
+  }
+});
+controlsPanel.addEventListener('mousedown', event => {
+  if (!recording || event.target instanceof Element && event.target.closest('#controls-close, #controls-reset')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  finishBinding(`Mouse${event.button}`);
+});
+controlsPanel.addEventListener('contextmenu', event => event.preventDefault());
+controlsPanel.addEventListener('close', () => { recording = undefined; });
+get('controls-close').addEventListener('click', () => controlsPanel.close());
+get('controls-reset').addEventListener('click', () => {
+  recording = undefined;
+  resetControls();
+  persistControls();
+});
+invert.addEventListener('change', () => {
+  controlOptions.invertY = invert.checked;
+  persistControls();
+});
+wheel.addEventListener('change', () => {
+  controlOptions.wheel = wheel.checked;
+  persistControls();
+});
+function openControls() {
+  recording = undefined;
+  controlsNotice.textContent = '';
+  drawControls();
+  controlsPanel.showModal();
+}
+updateControlHints();
 
 for (const id of ['title-settings', 'pause-settings']) get(id).addEventListener('click', () => {
   drawSettings();

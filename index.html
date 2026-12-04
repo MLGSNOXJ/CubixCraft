@@ -54,6 +54,16 @@
     <div class="form-actions"><button class="secondary" id="settings-reset">Сбросить настройки</button></div>
     <p id="settings-notice" role="status"></p>
   </dialog>
+  <dialog id="controls-panel" class="library-panel settings-panel">
+    <header><h2>Управление</h2><button id="controls-close" class="secondary">Готово</button></header>
+    <div id="control-options">
+      <label><input id="invert-mouse" type="checkbox"> Инверсия мыши по вертикали</label>
+      <label><input id="wheel-hotbar" type="checkbox"> Переключать слоты колёсиком</label>
+    </div>
+    <div id="control-bindings"></div>
+    <p id="controls-notice" role="status"></p>
+    <button id="controls-reset" class="secondary">Сбросить управление</button>
+  </dialog>
   <main id="menu" hidden>
     <div class="panel">
       <h1>CubixCraft</h1>
@@ -61,8 +71,8 @@
       <div class="form-actions"><button id="play">Войти в мир</button>
       <button id="pause-settings" class="secondary">Настройки</button>
       <button id="pause-title" class="secondary">В меню</button></div>
-      <div class="keys"><span><kbd>WASD</kbd> Движение</span><span><kbd>Пробел</kbd> Прыжок</span><span><kbd>ЛКМ</kbd> Удерживай для добычи</span><span><kbd>ПКМ</kbd> Поставить</span><span><kbd>1–9</kbd> Выбрать блок</span><span><kbd>E</kbd> Инвентарь</span><span><kbd>Q</kbd> Выбросить предмет</span><span><kbd>Esc</kbd> Пауза</span></div>
-      <p id="creative-controls" hidden>Двойной пробел — включить или выключить полёт. Пробел — вверх, Shift — вниз.</p>
+      <div class="keys"><span><kbd data-control="forward left back right">W / A / S / D</kbd> Движение</span><span><kbd data-control="jump">Пробел</kbd> Прыжок</span><span><kbd data-control="attack">ЛКМ</kbd> Удерживай для добычи</span><span><kbd data-control="use">ПКМ</kbd> Поставить</span><span><kbd data-control="slot1 slot2 slot3 slot4 slot5 slot6 slot7 slot8 slot9">1–9</kbd> Выбрать слот</span><span><kbd data-control="inventory">E</kbd> Инвентарь</span><span><kbd data-control="drop">Q</kbd> Выбросить предмет</span><span><kbd>Esc</kbd> Пауза</span></div>
+      <p id="creative-controls" hidden>Дважды нажми <kbd data-control="jump">Пробел</kbd>, чтобы переключить полёт. <kbd data-control="jump">Пробел</kbd> — вверх, <kbd data-control="descend">Shift</kbd> — вниз.</p>
       <p id="notice" role="status"></p>
     </div>
   </main>
@@ -92,7 +102,7 @@
       <h3>Рюкзак</h3><div id="storage-grid" class="slot-grid"></div>
       </div>
       <h3>Хотбар</h3><div id="quick-grid" class="slot-grid"></div>
-      <p class="inventory-help">ЛКМ берёт или кладёт стопку. ПКМ берёт половину или кладёт один предмет. Нажми на результат, чтобы забрать созданный предмет. Q выбрасывает один предмет.</p>
+      <p class="inventory-help">ЛКМ берёт или кладёт стопку. ПКМ берёт половину или кладёт один предмет. Нажми на результат, чтобы забрать созданный предмет. <kbd data-control="drop">Q</kbd> выбрасывает один предмет.</p>
     </div>
     <div id="held-stack" class="slot" aria-hidden="true" hidden></div>
     <div id="item-tooltip" aria-hidden="true" hidden></div>

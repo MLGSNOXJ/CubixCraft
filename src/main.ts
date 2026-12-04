@@ -20,6 +20,7 @@ import { Shadows, type SavedShadow } from './shadows';
 import { Guardians, type SavedGuardian } from './guardians';
 import { GroundItems, type SavedDrop } from './drops';
 import { audio } from './audio';
+import { bindingLabel, bindings, controlOptions, keyCode, slotActions } from './controls';
 import { preferences } from './preferences';
 import { navigateWorld, selectedWorld, worldKey } from './world-library';
 
@@ -241,7 +242,7 @@ function renderBar() {
     slot.classList.toggle('active', index === selected);
     drawStack(slot, stack, 'Пусто');
     const number = document.createElement('small');
-    number.textContent = String(index + 1);
+    number.textContent = bindingLabel(bindings[slotActions[index]]);
     slot.append(number);
     hotbar.append(slot);
   });
@@ -252,6 +253,10 @@ function renderBar() {
     stack ? items[stack.id].name : 'Пустой слот';
 }
 renderBar();
+window.addEventListener('cuberealms-controls', () => {
+  keys.clear();
+  renderBar();
+});
 
 function save() {
   if (!dirty) return;
@@ -350,8 +355,8 @@ function hurt(amount: number, cause: NonNullable<Save['deathCause']>) {
 }
 
 function simulate(dt: number) {
-  const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
-  const sideways = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+  const forward = Number(keys.has(bindings.forward)) - Number(keys.has(bindings.back));
+  const sideways = Number(keys.has(bindings.right)) - Number(keys.has(bindings.left));
   if (creative && player.y < -25) {
     flying = true;
     player.y = -24.9;
@@ -374,7 +379,7 @@ function simulate(dt: number) {
     dirty = true;
   }
   if (flying) {
-    const vertical = Number(keys.has('Space')) - Number(keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const vertical = Number(keys.has(bindings.jump)) - Number(keys.has(bindings.descend));
     const nextY = THREE.MathUtils.clamp(player.y + vertical * 7 * dt, -25, MAX_Y + 28);
     if (nextY !== player.y) {
       move('y', nextY - player.y);
@@ -401,7 +406,7 @@ function simulate(dt: number) {
     lavaCooldown = 0;
   }
   const swimming = liquid(feet);
-  if (keys.has('Space') && (grounded || swimming)) speedY = swimming ? (inWater ? 3.9 : 2.8) : 8;
+  if (keys.has(bindings.jump) && (grounded || swimming)) speedY = swimming ? (inWater ? 3.9 : 2.8) : 8;
   speedY = Math.max(speedY - (swimming ? 8 : 24) * dt, swimming ? -2.6 : -22);
   const y = player.y;
   const moved = move('y', speedY * dt);
@@ -840,7 +845,7 @@ function start() {
     if (!running) return;
     const speed = .0023 * preferences.sensitivity / 100;
     yaw -= event.movementX * speed;
-    pitch = THREE.MathUtils.clamp(pitch - event.movementY * speed, -1.54, 1.54);
+    pitch = THREE.MathUtils.clamp(pitch - event.movementY * speed * (controlOptions.invertY ? -1 : 1), -1.54, 1.54);
     camera.rotation.set(pitch, yaw, 0);
     dirty = true;
   });
@@ -875,25 +880,32 @@ function start() {
 
   let lastSpace = -Infinity;
   window.addEventListener('keydown', event => {
-    if (panel.visible && event.code === 'KeyE' && event.target instanceof HTMLInputElement) return;
-    if (panel.visible && (event.code === 'KeyE' || event.code === 'Escape')) {
+    const code = keyCode(event.code);
+    if (panel.visible && code === bindings.inventory && event.target instanceof HTMLInputElement) return;
+    if (panel.visible && (code === bindings.inventory || event.code === 'Escape')) {
       event.preventDefault();
       if (!event.repeat) closeInventory();
       return;
     }
     if (!running) return;
-    if (event.code === 'KeyQ') {
+    if (code === bindings.drop) {
       event.preventDefault();
       if (!event.repeat) dropSelected();
       return;
     }
-    if (event.code === 'KeyE') {
+    if (code === bindings.inventory) {
       event.preventDefault();
       if (!event.repeat) openInventory(2);
       return;
     }
-    keys.add(event.code);
-    if (event.code === 'Space') {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    if (code === bindings.attack || code === bindings.use) {
+      event.preventDefault();
+      if (!event.repeat) beginAction(code === bindings.attack ? 'attack' : 'use', event.shiftKey);
+      return;
+    }
+    keys.add(code);
+    if (code === bindings.jump) {
       event.preventDefault();
       if (creative && !event.repeat) {
         const now = performance.now();
@@ -910,18 +922,31 @@ function start() {
         } else lastSpace = now;
       }
     }
-    if (/^Digit[1-9]$/.test(event.code)) select(Number(event.code.slice(-1)) - 1);
+    const slot = slotActions.findIndex(action => bindings[action] === code);
+    if (slot >= 0) {
+      event.preventDefault();
+      select(slot);
+    }
   });
-  window.addEventListener('keyup', event => keys.delete(event.code));
+  window.addEventListener('keyup', event => {
+    const code = keyCode(event.code);
+    keys.delete(code);
+    releaseAction(code);
+  });
   canvas.addEventListener('wheel', event => {
-    if (!running || !event.deltaY) return;
+    if (!running || !controlOptions.wheel || !event.deltaY) return;
     event.preventDefault();
     select((selected + Math.sign(event.deltaY) + 9) % 9);
   }, { passive: false });
   canvas.addEventListener('contextmenu', event => event.preventDefault());
-  window.addEventListener('mouseup', event => {
-    if (event.button === 0) endMining();
-    if (event.button !== 2 || !drawStarted) return;
+  canvas.addEventListener('auxclick', event => {
+    const code = `Mouse${event.button}`;
+    if (running && (code === bindings.attack || code === bindings.use)) event.preventDefault();
+  });
+  window.addEventListener('mouseup', event => releaseAction(`Mouse${event.button}`));
+  function releaseAction(code: string) {
+    if (code === bindings.attack) endMining();
+    if (code !== bindings.use || !drawStarted) return;
     const charge = Math.min(1, (performance.now() - drawStarted) / 720);
     cancelBow();
     if (!running || inventory[selected]?.id !== BOW || charge < .12) return;
@@ -941,7 +966,7 @@ function start() {
     renderBar();
     dirty = true;
     save();
-  });
+  }
   function useBucket(stack: Stack, aimed: NonNullable<ReturnType<typeof target>>) {
     const source = world.getBase(...aimed.hit);
     if (stack.id === BUCKET) {
@@ -991,9 +1016,16 @@ function start() {
     return id === BUCKET || id === WATER_BUCKET || id === LAVA_BUCKET;
   }
 
-  document.addEventListener('mousedown', event => {
+  canvas.addEventListener('mousedown', event => {
     if (!running) return;
-    if (event.button === 0) {
+    const code = `Mouse${event.button}`;
+    if (code !== bindings.attack && code !== bindings.use) return;
+    event.preventDefault();
+    beginAction(code === bindings.attack ? 'attack' : 'use', event.shiftKey);
+  });
+
+  function beginAction(action: 'attack' | 'use', shifting: boolean) {
+    if (action === 'attack') {
       const held = inventory[selected]?.id;
       if (realm === 'island' && attackCooldown <= 0) {
         combatRay.origin.copy(camera.position);
@@ -1024,7 +1056,6 @@ function start() {
       firstPerson.hit();
       return;
     }
-    if (event.button !== 2) return;
     const stack = inventory[selected];
     if (stack?.id === BOW) {
       if (!creative && !inventory.some(item => item?.id === ARROW)) showHint('Для лука нужны стрелы.');
@@ -1058,7 +1089,7 @@ function start() {
     const aimed = target(isBucket(stack?.id));
     if (!aimed) return;
     const targetBlock = world.get(...aimed.hit);
-    if (!event.shiftKey) {
+    if (!shifting) {
       if (targetBlock === WORKBENCH) {
         openInventory(3);
         return;
@@ -1101,7 +1132,7 @@ function start() {
     renderBar();
     dirty = true;
     save();
-  });
+  }
 
   let previous = performance.now();
   renderer.setAnimationLoop(time => {
@@ -1190,7 +1221,7 @@ function start() {
     renderer.clear();
     renderer.render(scene, camera);
     if (running) {
-      const walking = grounded && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some(key => keys.has(key));
+      const walking = grounded && [bindings.forward, bindings.left, bindings.back, bindings.right].some(key => keys.has(key));
       firstPerson.render(renderer, delta, inventory[selected]?.id ?? 0, walking, miningHeld,
         drawStarted ? Math.min(1, (time - drawStarted) / 720) : 0);
     }

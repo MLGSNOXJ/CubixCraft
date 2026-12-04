@@ -95,3 +95,13 @@ dialog::backdrop { background: #0a161cc4; }
 #world-mode-options label:has(input:checked) { border-color: #b7d98d; background: #2b4939; }
 #world-mode-options input { width: auto; margin: 2px 0 0; accent-color: #b7d98d; }
 #world-mode-options small { display: block; margin-top: 3px; color: #b9cbbf; }
+
+#control-options { display: grid; gap: 7px; margin: 13px 0; font-size: .86rem; }
+#control-options input { accent-color: #b7d98d; }
+#control-bindings {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(105px, 42%); align-items: center;
+  gap: 6px 9px; max-height: min(46vh, 360px); overflow: auto; padding: 3px 6px 5px 2px;
+  font-size: .88rem;
+}
+#controls-notice { margin: 9px 0; min-height: 1.4em; font-size: .82rem; }
+#open-controls { justify-self: start; }

@@ -1,3 +1,4 @@
+import { bindings, keyCode } from './controls';
 import { audio } from './audio';
 import { acceptsFurnaceItem, SMELT_TIME, type Furnace } from './furnace';
 import { itemIcon } from './textures';
@@ -105,7 +106,7 @@ export class InventoryPanel {
     }
     this.root.addEventListener('keydown', event => {
       if (event.target === this.search) return;
-      if (event.code !== 'KeyQ' || event.repeat) return;
+      if (keyCode(event.code) !== bindings.drop || event.repeat) return;
       const hovered = this.hoveredSlot();
       const slot = hovered instanceof HTMLElement ? hovered.closest<HTMLElement>('[data-slot]') : null;
       const slots = this.hand[0] ? this.hand : slot?.parentElement === this.craftGrid ? this.grid : this.inventory;
